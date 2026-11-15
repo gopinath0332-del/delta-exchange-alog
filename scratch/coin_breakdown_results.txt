@@ -1,0 +1,36 @@
+=== NVDAXUSD (4h) ===
+  Total Trades: 178
+  Net PnL: $485.23
+  Win Rate: 89.9% (Long WR: 93.5%, Short WR: 84.3%)
+  Profit Factor: 4.16
+  Long PnL: $302.76 (108 trades) | Short PnL: $182.47 (70 trades)
+  Sharpe: 2.55
+  Max DD: 5.95%
+
+=== NVDAXUSD (6h) ===
+  Total Trades: 133
+  Net PnL: $377.36
+  Win Rate: 94.0% (Long WR: 96.7%, Short WR: 87.8%)
+  Profit Factor: 5.52
+  Long PnL: $269.48 (92 trades) | Short PnL: $107.88 (41 trades)
+  Sharpe: 3.27
+  Max DD: 5.13%
+
+=== SNDKBUSD (1h) ===
+  Total Trades: 420
+  Net PnL: $1102.12
+  Win Rate: 91.9% (Long WR: 93.2%, Short WR: 90.8%)
+  Profit Factor: 4.13
+  Long PnL: $450.88 (191 trades) | Short PnL: $651.23 (229 trades)
+  Sharpe: 3.79
+  Max DD: 13.65%
+
+=== SNDKBUSD (4h) ===
+  Total Trades: 102
+  Net PnL: $268.25
+  Win Rate: 94.1% (Long WR: 91.4%, Short WR: 95.5%)
+  Profit Factor: 5.08
+  Long PnL: $81.03 (35 trades) | Short PnL: $187.22 (67 trades)
+  Sharpe: 3.84
+  Max DD: 4.29%
+

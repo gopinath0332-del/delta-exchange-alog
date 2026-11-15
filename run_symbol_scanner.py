@@ -66,8 +66,9 @@ SCORE_WEIGHTS = {
 # Current portfolio (for comparison table)
 CURRENT_PORTFOLIO = [
     ("PIPPINUSD", "1h"), ("BANKUSD", "1h"), ("SKYAIUSD", "1h"), ("RIVERUSD", "1h"), ("BEATUSD", "1h"),
+    ("SNDKBUSD", "1h"),
     ("HUSD", "2h"), ("EVAAUSD", "2h"), ("ZECUSD", "2h"), ("PIUSD", "2h"),
-    ("DEEPUSD", "4h"),
+    ("DEEPUSD", "4h"), ("NVDAXUSD", "4h"),
 ]
 
 def find_csv(data_root: str, symbol: str, timeframe: str) -> Path | None:

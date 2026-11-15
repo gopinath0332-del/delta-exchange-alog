@@ -51,6 +51,7 @@ PORTFOLIO = [
     {"symbol": "SKYAIUSD",   "timeframe": "1h", "candle_type": "heikin-ashi", "leverage": 5},
     {"symbol": "RIVERUSD",   "timeframe": "1h", "candle_type": "heikin-ashi", "leverage": 5},
     {"symbol": "BEATUSD",    "timeframe": "1h", "candle_type": "heikin-ashi", "leverage": 5},
+    {"symbol": "SNDKBUSD",   "timeframe": "1h", "candle_type": "heikin-ashi", "leverage": 5},
     # ── 2h ──────────────────────────────────────────────────────
     {"symbol": "HUSD",       "timeframe": "2h", "candle_type": "heikin-ashi", "leverage": 5},
     {"symbol": "EVAAUSD",    "timeframe": "2h", "candle_type": "heikin-ashi", "leverage": 5},
@@ -58,6 +59,7 @@ PORTFOLIO = [
     {"symbol": "PIUSD",      "timeframe": "2h", "candle_type": "heikin-ashi", "leverage": 5},
     # ── 4h ──────────────────────────────────────────────────────
     {"symbol": "DEEPUSD",    "timeframe": "4h", "candle_type": "heikin-ashi", "leverage": 5},
+    {"symbol": "NVDAXUSD",   "timeframe": "4h", "candle_type": "heikin-ashi", "leverage": 5},
 ]
 
 STRATEGY_NAME    = "donchian_channel"

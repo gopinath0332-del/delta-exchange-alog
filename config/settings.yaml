@@ -231,6 +231,14 @@ multi_coin:
         atr_margin_multiplier: 2.0
         target_margin: 100
         log_file: logs/beat.log
+      - symbol: SNDKBUSD
+        timeframe: 1h
+        candle_type: heikin-ashi
+        leverage: 5
+        position_sizing_type: "atr"
+        atr_margin_multiplier: 2.0
+        target_margin: 100
+        log_file: logs/sndkb.log
       # ── 2h ──────────────────────────────────────────────────────
       - symbol: HUSD
         timeframe: 2h
@@ -273,6 +281,14 @@ multi_coin:
         atr_margin_multiplier: 2.0
         target_margin: 100
         log_file: logs/deep.log
+      - symbol: NVDAXUSD
+        timeframe: 4h
+        candle_type: heikin-ashi
+        leverage: 5
+        position_sizing_type: "atr"
+        atr_margin_multiplier: 2.0
+        target_margin: 100
+        log_file: logs/nvdax.log
   # bb_breakout:
   #   mode: paper
   #   symbols:
@@ -396,6 +412,12 @@ single_coin:
     leverage: 5
     target_margin: 100
   KAITO:
+    leverage: 5
+    target_margin: 100
+  NVDAX:
+    leverage: 5
+    target_margin: 100
+  SNDKB:
     leverage: 5
     target_margin: 100
 
