@@ -135,44 +135,36 @@ class ErrorAlertHandler(logging.Handler):
             }
             color = color_map.get(record.levelname, 0xFF0000)
 
-            # Build embed with human-readable error formatting
+            # Build embed with human-readable error formatting for all errors.
+            # Technical details (raw JSON, stack traces) are kept in the log files.
             from core.error_formatter import format_exchange_error
             raw_msg = record.getMessage()
             info = format_exchange_error(raw_msg)
+            action_text = info.get("human_action") or info.get("action", "Check logs/trading.log for full details.")
 
-            if info.get("is_matched"):
-                embed_title = f"🚨 {record.levelname} Alert: {info['human_title']}"
-                embed_desc = (
-                    f"**Issue:** {info['human_explanation']}\n\n"
-                    f"**💡 Action:** {info['human_action']}\n\n"
-                    f"**Raw Error:**\n```\n{raw_msg[:500]}\n```"
-                )
-            else:
-                embed_title = f"🚨 {record.levelname} Alert"
-                embed_desc = raw_msg
+            embed_title = f"🚨 {record.levelname} Alert: {info['human_title']}"
+            embed_desc = (
+                f"**Issue:** {info['human_explanation']}\n\n"
+                f"**💡 Recommended Action:**\n{action_text}"
+            )
 
             embed = {
                 "title": embed_title,
                 "description": embed_desc,
                 "color": color,
                 "fields": [
+                    {"name": "Category", "value": f"`{info['raw_code']}`", "inline": True},
                     {"name": "Logger", "value": record.name, "inline": True},
-                    {"name": "Level", "value": record.levelname, "inline": True},
                     {"name": "Time", "value": timestamp, "inline": True},
+                    {
+                        "name": "Technical Logs",
+                        "value": "Detailed traceback and request data saved in `logs/trading.log`",
+                        "inline": False,
+                    },
                 ],
                 "footer": {"text": "Delta Exchange Trading Platform"},
                 "timestamp": datetime.utcnow().isoformat(),
             }
-
-            # Add exception info if present
-            if record.exc_info:
-                exc_text = self.format(record)
-                # Limit exception text to avoid Discord message limits
-                if len(exc_text) > 1000:
-                    exc_text = exc_text[:1000] + "...\n[Truncated]"
-                embed["fields"].append(
-                    {"name": "Exception", "value": f"```\n{exc_text}\n```", "inline": False}
-                )
 
             # Send to Discord
             payload = {
