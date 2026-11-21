@@ -135,10 +135,25 @@ class ErrorAlertHandler(logging.Handler):
             }
             color = color_map.get(record.levelname, 0xFF0000)
 
-            # Build embed
+            # Build embed with human-readable error formatting
+            from core.error_formatter import format_exchange_error
+            raw_msg = record.getMessage()
+            info = format_exchange_error(raw_msg)
+
+            if info.get("is_matched"):
+                embed_title = f"🚨 {record.levelname} Alert: {info['human_title']}"
+                embed_desc = (
+                    f"**Issue:** {info['human_explanation']}\n\n"
+                    f"**💡 Action:** {info['human_action']}\n\n"
+                    f"**Raw Error:**\n```\n{raw_msg[:500]}\n```"
+                )
+            else:
+                embed_title = f"🚨 {record.levelname} Alert"
+                embed_desc = raw_msg
+
             embed = {
-                "title": f"🚨 {record.levelname} Alert",
-                "description": record.getMessage(),
+                "title": embed_title,
+                "description": embed_desc,
                 "color": color,
                 "fields": [
                     {"name": "Logger", "value": record.name, "inline": True},

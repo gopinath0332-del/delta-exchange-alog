@@ -115,24 +115,18 @@ class NotificationManager:
     def send_error(self, title: str, error: str):
         """Send error alert to error webhook (or main webhook if not configured)."""
         if self.discord_error:
-            # Add ANSI red color to error text
-            colored_error = f"\u001b[0;31mError:\u001b[0m {error}"
-            formatted_message = f"```ansi\n{colored_error}\n```"
-            
-            # Send as embed
             try:
-                embed = {
-                    "title": f"⚠️ {title}",
-                    "description": formatted_message,
-                    "color": 15158332,  # Red
-                    "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-                }
+                from core.error_formatter import format_discord_error_embed
+                embed = format_discord_error_embed(title, error)
                 
-                payload = {"embeds": [embed]}
+                payload = {
+                    "embeds": [embed],
+                    "username": "Spidey Bot",
+                }
                 
                 response = requests.post(self.discord_error.webhook_url, json=payload, timeout=5)
                 response.raise_for_status()
-                logger.debug("Discord error alert sent with color")
+                logger.debug("Discord error alert sent with formatted error")
 
             except requests.RequestException as e:
                 logger.error("Discord connection failed", error=str(e))

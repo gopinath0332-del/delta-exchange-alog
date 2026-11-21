@@ -281,14 +281,14 @@ multi_coin:
         atr_margin_multiplier: 2.0
         target_margin: 100
         log_file: logs/deep.log
-      - symbol: NVDAXUSD
+      - symbol: NVDABUSD
         timeframe: 4h
         candle_type: heikin-ashi
         leverage: 5
         position_sizing_type: "atr"
         atr_margin_multiplier: 2.0
         target_margin: 100
-        log_file: logs/nvdax.log
+        log_file: logs/nvdab.log
   # bb_breakout:
   #   mode: paper
   #   symbols:
@@ -415,6 +415,9 @@ single_coin:
     leverage: 5
     target_margin: 100
   NVDAX:
+    leverage: 5
+    target_margin: 100  # Legacy settled contract
+  NVDAB:
     leverage: 5
     target_margin: 100
   SNDKB:
