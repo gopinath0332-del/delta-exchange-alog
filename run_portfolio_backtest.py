@@ -187,6 +187,464 @@ def run_single_coin(
     return metrics
 
 
+def _build_trade_diagnostics(all_metrics: list[dict], wallet: float) -> dict:
+    """Aggregate portfolio-wide trade diagnostics for the dark analytics dashboard."""
+    records = []
+    for m in all_metrics:
+        sym = m["Symbol"]
+        for t in (m.get("_trades") or []):
+            entry_str = str(t.get("Entry Time") or "").split(" (")[0].strip()
+            exit_str = str(t.get("Exit Time") or "").split(" (")[0].strip()
+            edt = pd.to_datetime(exit_str, format="%d-%m-%y %H:%M", errors="coerce")
+            sdt = pd.to_datetime(entry_str, format="%d-%m-%y %H:%M", errors="coerce")
+            if pd.isna(edt):
+                continue
+            pnl = float(t.get("Profit/Loss", 0) or 0)
+            margin = float(t.get("Margin", 0) or 0)
+            fee = float(t.get("Fee", 0) or 0)
+            base_cap = wallet * 0.07  # 7% fixed margin baseline ($70 on $1,000)
+            fixed_pnl = pnl * (base_cap / margin) if margin > 0 else pnl
+            dur_mins = ((edt - sdt).total_seconds() / 60.0) if pd.notna(sdt) else 0.0
+            records.append({
+                "symbol": sym,
+                "entry_dt": sdt,
+                "exit_dt": edt,
+                "pnl": pnl,
+                "fixed_pnl": fixed_pnl,
+                "margin": margin,
+                "fee": fee,
+                "side": str(t.get("Position Type") or "UNKNOWN").upper(),
+                "exit_type": str(t.get("Exit Type") or "OTHER").upper(),
+                "bars_held": float(t.get("Bars Held", 0) or 0),
+                "mae_pct": float(t.get("MAE %", 0) or 0),
+                "mfe_pct": float(t.get("MFE %", 0) or 0),
+                "dur_mins": max(dur_mins, 0.0),
+            })
+
+    if not records:
+        return {"empty": True}
+
+    df = pd.DataFrame(records).sort_values("exit_dt").reset_index(drop=True)
+    df["trade_num"] = df.index + 1
+    df["cum_dyn"] = df["pnl"].cumsum()
+    df["cum_fix"] = df["fixed_pnl"].cumsum()
+    df["dd_dyn"] = df["cum_dyn"] - df["cum_dyn"].cummax()
+    df["dd_fix"] = df["cum_fix"] - df["cum_fix"].cummax()
+    df["month"] = df["exit_dt"].dt.strftime("%Y-%m")
+    df["year"] = df["exit_dt"].dt.year
+    df["month_num"] = df["exit_dt"].dt.month
+    df["dow"] = df["entry_dt"].dt.day_name().fillna(df["exit_dt"].dt.day_name())
+    entry_hour = df["entry_dt"].dt.hour.fillna(df["exit_dt"].dt.hour)
+
+    def _session(h):
+        if h < 8:
+            return "Asia (00:00-08:00 UTC)"
+        if h < 16:
+            return "Europe (08:00-16:00 UTC)"
+        return "US (16:00-24:00 UTC)"
+
+    df["session"] = entry_hour.apply(_session)
+    df["is_win"] = df["pnl"] > 0
+
+    return {
+        "empty": False,
+        "df": df,
+        "total_trades": len(df),
+        "wins": int(df["is_win"].sum()),
+        "losses": int((~df["is_win"]).sum()),
+        "gross_profit": float(df.loc[df["pnl"] > 0, "pnl"].sum()),
+        "gross_loss": float(abs(df.loc[df["pnl"] < 0, "pnl"].sum())),
+        "total_fees": float(df["fee"].sum()),
+        "dyn_peak": float(df["cum_dyn"].max()),
+        "fix_peak": float(df["cum_fix"].max()),
+        "dyn_max_dd": float(df["dd_dyn"].min()),
+        "fix_max_dd": float(df["dd_fix"].min()),
+        "peak_margin": float(df["margin"].max()),
+        "avg_margin": float(df["margin"].mean()),
+        "avg_hold_mins": float(df["dur_mins"].mean()),
+        "avg_win_mins": float(df.loc[df["is_win"], "dur_mins"].mean()) if df["is_win"].any() else 0.0,
+        "avg_loss_mins": float(df.loc[~df["is_win"], "dur_mins"].mean()) if (~df["is_win"]).any() else 0.0,
+        "avg_bars": float(df["bars_held"].mean()),
+        "avg_mfe": float(df["mfe_pct"].mean()),
+        "avg_mae": float(df["mae_pct"].mean()),
+    }
+
+
+def _fmt_dur(mins: float) -> str:
+    if mins <= 0:
+        return "0m"
+    if mins < 60:
+        return f"{mins:.0f}m"
+    hrs = mins / 60.0
+    if hrs < 24:
+        return f"{hrs:.1f} hrs"
+    return f"{hrs / 24.0:.1f} days"
+
+
+def _build_diagnostic_html(diag: dict, wallet: float) -> tuple[str, str, str, dict]:
+    """Build the Image-1 & Image-2 style dark analytics sections using Plotly + HTML/CSS."""
+    import plotly.graph_objects as go
+
+    if diag.get("empty"):
+        return "", "", "", {}
+
+    df = diag["df"]
+
+    # ── 1A. Cumulative P&L Curve: Dynamic vs Fixed-Margin ($70)
+    fig_cum = go.Figure()
+    fig_cum.add_trace(go.Scatter(
+        x=df["exit_dt"], y=df["cum_dyn"],
+        mode="lines", name="Dynamic Compounding P&L ($)",
+        line=dict(color="#10b981", width=2.2),
+        fill="tozeroy", fillcolor="rgba(16,185,129,0.12)",
+        hovertemplate="<b>%{x|%Y-%m-%d %H:%M}</b><br>Dynamic P&L: $%{y:+,.2f}<extra></extra>",
+    ))
+    fig_cum.add_trace(go.Scatter(
+        x=df["exit_dt"], y=df["cum_fix"],
+        mode="lines", name="Fixed-Margin ($70) P&L ($)",
+        line=dict(color="#38bdf8", width=1.8),
+        hovertemplate="<b>%{x|%Y-%m-%d %H:%M}</b><br>Fixed-Margin P&L: $%{y:+,.2f}<extra></extra>",
+    ))
+    fig_cum.add_hline(y=0, line_dash="dot", line_color="#475569")
+    fig_cum.update_layout(
+        height=290,
+        plot_bgcolor="#0f172a", paper_bgcolor="#0f172a",
+        font=dict(color="#cbd5e1", size=11),
+        margin=dict(l=55, r=20, t=15, b=35),
+        legend=dict(orientation="h", y=1.12, x=0.5, xanchor="center", font=dict(size=11)),
+        xaxis=dict(gridcolor="#1e293b", showgrid=False),
+        yaxis=dict(gridcolor="#1e293b", tickprefix="$"),
+        hovermode="x unified",
+    )
+    cum_chart_html = fig_cum.to_html(full_html=False, include_plotlyjs="cdn")
+
+    # ── 1B. Drawdown Underwater Profile ($)
+    fig_uw = go.Figure()
+    fig_uw.add_trace(go.Scatter(
+        x=df["exit_dt"], y=df["dd_dyn"],
+        mode="lines", name="Dynamic Drawdown ($)",
+        line=dict(color="#f43f5e", width=1.8),
+        fill="tozeroy", fillcolor="rgba(244,63,94,0.18)",
+        hovertemplate="<b>%{x|%Y-%m-%d %H:%M}</b><br>Dynamic DD: $%{y:,.2f}<extra></extra>",
+    ))
+    fig_uw.add_trace(go.Scatter(
+        x=df["exit_dt"], y=df["dd_fix"],
+        mode="lines", name="Fixed-Margin Drawdown ($)",
+        line=dict(color="#f59e0b", width=1.5),
+        fill="tozeroy", fillcolor="rgba(245,158,11,0.12)",
+        hovertemplate="<b>%{x|%Y-%m-%d %H:%M}</b><br>Fixed DD: $%{y:,.2f}<extra></extra>",
+    ))
+    fig_uw.update_layout(
+        height=220,
+        plot_bgcolor="#0f172a", paper_bgcolor="#0f172a",
+        font=dict(color="#cbd5e1", size=11),
+        margin=dict(l=55, r=20, t=15, b=35),
+        legend=dict(orientation="h", y=1.15, x=0.5, xanchor="center", font=dict(size=11)),
+        xaxis=dict(gridcolor="#1e293b", showgrid=False),
+        yaxis=dict(gridcolor="#1e293b", tickprefix="$"),
+        hovermode="x unified",
+    )
+    uw_chart_html = fig_uw.to_html(full_html=False, include_plotlyjs="cdn")
+
+    # ── 1C. Monthly Performance Table
+    monthly_grp = df.groupby("month", sort=True).agg(
+        trades=("pnl", "count"),
+        wins=("is_win", "sum"),
+        avg_margin=("margin", "mean"),
+        fix_pnl=("fixed_pnl", "sum"),
+        dyn_pnl=("pnl", "sum"),
+    ).reset_index()
+    monthly_rows_html = ""
+    for _, r in monthly_grp.iterrows():
+        wr = (r["wins"] / r["trades"] * 100) if r["trades"] else 0.0
+        fc = "pos" if r["fix_pnl"] >= 0 else "neg"
+        dc = "pos" if r["dyn_pnl"] >= 0 else "neg"
+        monthly_rows_html += (
+            f"<tr>"
+            f"<td class='mono'>{r['month']}</td>"
+            f"<td>{int(r['trades'])}</td>"
+            f"<td>{wr:.1f}%</td>"
+            f"<td class='mono'>${r['avg_margin']:,.1f}</td>"
+            f"<td class='mono {fc}'>${r['fix_pnl']:+,.2f}</td>"
+            f"<td class='mono {dc}'>${r['dyn_pnl']:+,.2f}</td>"
+            f"</tr>"
+        )
+
+    sec1_html = f"""
+    <div class="section">
+      <div class="analytics-split">
+        <div class="analytics-left">
+          <div class="panel-card">
+            <div class="panel-head">
+              <span>📈 Cumulative P&amp;L Curve: Dynamic vs Fixed-Margin (${wallet*0.07:,.0f})</span>
+              <span class="badge-pos">Fixed Peak: ${diag['fix_peak']:+,.2f}</span>
+            </div>
+            {cum_chart_html}
+          </div>
+          <div class="panel-card" style="margin-top:16px;">
+            <div class="panel-head">
+              <span>🌊 Drawdown Underwater Profile ($)</span>
+              <span class="badge-neg">Dynamic Max DD: ${diag['dyn_max_dd']:,.2f}</span>
+            </div>
+            {uw_chart_html}
+          </div>
+        </div>
+        <div class="panel-card monthly-card">
+          <div class="panel-head">
+            <span>📅 Monthly Performance</span>
+            <span class="badge-muted">{len(monthly_grp)} months</span>
+          </div>
+          <div class="scroll-table">
+            <table class="compact-table">
+              <thead>
+                <tr><th>MONTH</th><th>TRADES</th><th>WIN %</th><th>AVG MARGIN</th><th>FIXED P&amp;L</th><th>DYNAMIC P&amp;L</th></tr>
+              </thead>
+              <tbody>{monthly_rows_html}</tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>"""
+
+    # ── 2A. Margin Size Progression Over Trades
+    fig_lot = go.Figure(go.Scatter(
+        x=df["exit_dt"], y=df["margin"],
+        mode="lines", name="Margin Used ($)",
+        line=dict(color="#38bdf8", width=1.6, shape="hv"),
+        fill="tozeroy", fillcolor="rgba(56,189,248,0.12)",
+        text=df["symbol"],
+        hovertemplate="<b>%{text}</b> | %{x|%Y-%m-%d}<br>Margin: $%{y:,.2f}<extra></extra>",
+    ))
+    fig_lot.update_layout(
+        height=250,
+        plot_bgcolor="#0f172a", paper_bgcolor="#0f172a",
+        font=dict(color="#cbd5e1", size=11),
+        margin=dict(l=50, r=20, t=12, b=35),
+        xaxis=dict(gridcolor="#1e293b", showgrid=False),
+        yaxis=dict(gridcolor="#1e293b", tickprefix="$"),
+    )
+    lot_chart_html = fig_lot.to_html(full_html=False, include_plotlyjs="cdn")
+
+    # ── 2B. Top Margin / Largest P&L Events Table
+    top_events = df.assign(abs_pnl=df["pnl"].abs()).sort_values("abs_pnl", ascending=False).head(30)
+    ev_rows_html = ""
+    for _, r in top_events.iterrows():
+        is_pos = r["pnl"] >= 0
+        pill = "<span class='pill-pos'>BIG WIN</span>" if is_pos else "<span class='pill-neg'>BIG LOSS</span>"
+        pc = "pos" if is_pos else "neg"
+        ev_rows_html += (
+            f"<tr>"
+            f"<td class='mono'>#{int(r['trade_num'])}</td>"
+            f"<td class='mono'>{r['exit_dt'].strftime('%Y-%m-%d')}</td>"
+            f"<td><b>{r['symbol']}</b></td>"
+            f"<td>{pill}</td>"
+            f"<td class='mono'>${r['margin']:,.1f}</td>"
+            f"<td class='mono {pc}'>${r['pnl']:+,.2f}</td>"
+            f"</tr>"
+        )
+
+    # ── 2C. Year Hit/Miss + Gross Profit/Loss + Monthly Tiles
+    total_t = diag["total_trades"] or 1
+    hit_pct = diag["wins"] / total_t * 100
+    gross_tot = (diag["gross_profit"] + diag["gross_loss"]) or 1.0
+    gp_pct = diag["gross_profit"] / gross_tot * 100
+
+    years = sorted(df["year"].unique())
+    month_names = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    max_abs_m_pnl = max(
+        (abs(float(df[(df["year"] == yr) & (df["month_num"] == m_idx)]["pnl"].sum()))
+         for yr in years for m_idx in range(1, 13)),
+        default=1.0,
+    ) or 1.0
+    tiles_rows = ""
+    for yr in years:
+        ydf = df[df["year"] == yr]
+        tiles = ""
+        for m_idx, m_name in enumerate(month_names, 1):
+            mdf = ydf[ydf["month_num"] == m_idx]
+            if mdf.empty:
+                tiles += (
+                    f"<div class='m-tile-col'>"
+                    f"<div class='m-tile empty' title='{yr}-{m_idx:02d}: No trades'></div>"
+                    f"<span class='m-tile-lbl'>{m_name}</span></div>"
+                )
+            else:
+                mp = float(mdf["pnl"].sum())
+                mt = len(mdf)
+                mwr = float(mdf["is_win"].mean() * 100)
+                ratio = min(abs(mp) / max_abs_m_pnl, 1.0)
+                alpha = 0.25 + 0.65 * ratio
+                bg = f"rgba(16,185,129,{alpha:.2f})" if mp >= 0 else f"rgba(244,63,94,{alpha:.2f})"
+                bd = "rgba(16,185,129,0.55)" if mp >= 0 else "rgba(244,63,94,0.55)"
+                tiles += (
+                    f"<div class='m-tile-col'>"
+                    f"<div class='m-tile' style='background:{bg};border-color:{bd};' "
+                    f"title='{yr}-{m_idx:02d} | P&amp;L: ${mp:+,.2f} | Trades: {mt} | WR: {mwr:.1f}%'></div>"
+                    f"<span class='m-tile-lbl'>{m_name}</span></div>"
+                )
+        tiles_rows += f"<div class='tile-year-row'><span class='mono muted'>{yr}</span><div class='tile-grid'>{tiles}</div></div>"
+
+    sec2_html = f"""
+    <div class="section">
+      <div class="section-title">🚀 Dynamic Margin Sizing &amp; Capital Compounding (Wallet: ${wallet:,.0f})</div>
+      <div class="analytics-split">
+        <div class="panel-card">
+          <div class="panel-head">
+            <span>📊 Margin Size Progression Over Trades</span>
+            <span class="badge-cyan">Peak Margin: ${diag['peak_margin']:,.2f} (Avg ${diag['avg_margin']:,.2f})</span>
+          </div>
+          {lot_chart_html}
+        </div>
+        <div class="panel-card">
+          <div class="panel-head">
+            <span>⚡ Notable Trade &amp; Sizing Events (Top 30 by |P&amp;L|)</span>
+          </div>
+          <div class="scroll-table" style="max-height:255px;">
+            <table class="compact-table">
+              <thead><tr><th>TRADE</th><th>DATE</th><th>SYMBOL</th><th>EVENT</th><th>MARGIN</th><th>NET P&amp;L</th></tr></thead>
+              <tbody>{ev_rows_html}</tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="two-equal" style="margin-top:16px;">
+        <div class="panel-card">
+          <div class="panel-head"><span>📅 Year Summary ({', '.join(str(y) for y in years)})</span></div>
+          <div class="bar-block">
+            <div class="bar-labels">
+              <span class="pos">Hit {diag['wins']}</span>
+              <span class="neg">Miss {diag['losses']}</span>
+            </div>
+            <div class="progress-track">
+              <div class="progress-hit" style="width:{hit_pct:.1f}%"></div>
+            </div>
+          </div>
+          <div class="bar-block" style="margin-top:14px;">
+            <div class="bar-labels">
+              <span class="pos mono">+${diag['gross_profit']:,.2f} Gross Profit</span>
+              <span class="neg mono">-${diag['gross_loss']:,.2f} Gross Loss</span>
+            </div>
+            <div class="progress-track">
+              <div class="progress-gp" style="width:{gp_pct:.1f}%"></div>
+            </div>
+          </div>
+        </div>
+        <div class="panel-card">
+          <div class="panel-head">
+            <span>🟩 Profit Loss</span>
+            <span class="muted" style="font-size:0.75rem;">Hover tiles for monthly P&amp;L</span>
+          </div>
+          {tiles_rows}
+        </div>
+      </div>
+    </div>"""
+
+    # ── 3. Temporal & Diagnostic Breakdown (3-column grid)
+    # 3A: Day of Week
+    dow_order = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+    dow_grp = df.groupby("dow").agg(
+        trades=("pnl", "count"),
+        wins=("is_win", "sum"),
+        pnl=("pnl", "sum"),
+    )
+    dow_rows = ""
+    for d in dow_order:
+        if d not in dow_grp.index:
+            continue
+        r = dow_grp.loc[d]
+        t_cnt = int(r["trades"])
+        w_cnt = int(r["wins"])
+        l_cnt = t_cnt - w_cnt
+        wr = (w_cnt / t_cnt * 100) if t_cnt else 0.0
+        pc = "pos" if r["pnl"] >= 0 else "neg"
+        dow_rows += f"<tr><td>{d}</td><td>{t_cnt}</td><td>{wr:.1f}%</td><td class='mono muted'>{w_cnt}W / {l_cnt}L</td><td class='mono {pc}'>${r['pnl']:+,.2f}</td></tr>"
+
+    # 3B: Entry Session (UTC) & Duration
+    sess_grp = df.groupby("session").agg(
+        trades=("pnl", "count"),
+        wins=("is_win", "sum"),
+        pnl=("pnl", "sum"),
+    )
+    sess_rows = ""
+    for s_name in ["Asia (00:00-08:00 UTC)", "Europe (08:00-16:00 UTC)", "US (16:00-24:00 UTC)"]:
+        if s_name not in sess_grp.index:
+            continue
+        r = sess_grp.loc[s_name]
+        t_cnt = int(r["trades"])
+        wr = (int(r["wins"]) / t_cnt * 100) if t_cnt else 0.0
+        pc = "pos" if r["pnl"] >= 0 else "neg"
+        sess_rows += f"<tr><td>{s_name}</td><td>{t_cnt}</td><td>{wr:.1f}%</td><td class='mono {pc}'>${r['pnl']:+,.2f}</td></tr>"
+
+    # 3C: Exit Diagnostics & Long/Short/MFE/MAE
+    exit_grp = df.groupby("exit_type").agg(
+        trades=("pnl", "count"),
+        wins=("is_win", "sum"),
+        pnl=("pnl", "sum"),
+    ).sort_values("pnl", ascending=False)
+    exit_rows = ""
+    for et, r in exit_grp.iterrows():
+        t_cnt = int(r["trades"])
+        w_cnt = int(r["wins"])
+        l_cnt = t_cnt - w_cnt
+        wr = (w_cnt / t_cnt * 100) if t_cnt else 0.0
+        pc = "pos" if r["pnl"] >= 0 else "neg"
+        exit_rows += f"<tr><td>{et}</td><td>{t_cnt}</td><td>{wr:.1f}%</td><td class='mono muted'>{w_cnt}W / {l_cnt}L</td><td class='mono {pc}'>${r['pnl']:+,.2f}</td></tr>"
+
+    side_stats = {}
+    for sd in ("LONG", "SHORT"):
+        sdf = df[df["side"] == sd]
+        if not sdf.empty:
+            side_stats[sd] = (len(sdf), float(sdf["is_win"].mean() * 100), float(sdf["pnl"].sum()))
+    long_txt = f"{side_stats['LONG'][0]} trades | {side_stats['LONG'][1]:.1f}% WR | ${side_stats['LONG'][2]:+,.2f}" if "LONG" in side_stats else "—"
+    short_txt = f"{side_stats['SHORT'][0]} trades | {side_stats['SHORT'][1]:.1f}% WR | ${side_stats['SHORT'][2]:+,.2f}" if "SHORT" in side_stats else "—"
+
+    sec3_html = f"""
+    <div class="section">
+      <div class="section-title">🔍 Temporal &amp; Diagnostic Breakdown</div>
+      <div class="diag-grid-3">
+        <div class="panel-card">
+          <div class="panel-head"><span>📆 Day-of-Week Performance</span></div>
+          <table class="compact-table">
+            <thead><tr><th>DAY</th><th>TRADES</th><th>WIN %</th><th>W / L</th><th>NET P&amp;L</th></tr></thead>
+            <tbody>{dow_rows}</tbody>
+          </table>
+        </div>
+        <div class="panel-card">
+          <div class="panel-head"><span>🕒 Entry Session (UTC) &amp; Duration</span></div>
+          <table class="compact-table">
+            <thead><tr><th>SESSION</th><th>TRADES</th><th>WIN %</th><th>NET P&amp;L</th></tr></thead>
+            <tbody>{sess_rows}</tbody>
+          </table>
+          <div class="diag-kv-list">
+            <div class="diag-kv"><span>Avg Holding Time</span><span class="mono">{_fmt_dur(diag['avg_hold_mins'])} ({diag['avg_bars']:.1f} bars)</span></div>
+            <div class="diag-kv"><span>Avg Win Duration</span><span class="mono pos">{_fmt_dur(diag['avg_win_mins'])}</span></div>
+            <div class="diag-kv"><span>Avg Loss Duration</span><span class="mono neg">{_fmt_dur(diag['avg_loss_mins'])}</span></div>
+          </div>
+        </div>
+        <div class="panel-card">
+          <div class="panel-head"><span>🎯 Exit Diagnostics &amp; Side / Excursion</span></div>
+          <table class="compact-table">
+            <thead><tr><th>EXIT RULE</th><th>TRADES</th><th>WIN %</th><th>W / L</th><th>NET P&amp;L</th></tr></thead>
+            <tbody>{exit_rows}</tbody>
+          </table>
+          <div class="diag-kv-list">
+            <div class="diag-kv"><span>LONG Performance</span><span class="mono">{long_txt}</span></div>
+            <div class="diag-kv"><span>SHORT Performance</span><span class="mono">{short_txt}</span></div>
+            <div class="diag-kv"><span>Avg MFE / MAE</span><span class="mono"><span class="pos">+{diag['avg_mfe']:.2f}%</span> / <span class="neg">-{diag['avg_mae']:.2f}%</span></span></div>
+            <div class="diag-kv"><span>Total Fees Paid</span><span class="mono warn">${diag['total_fees']:,.2f}</span></div>
+          </div>
+        </div>
+      </div>
+    </div>"""
+
+    extra_stats = {
+        "avg_hold_str": _fmt_dur(diag["avg_hold_mins"]),
+        "total_fees": diag["total_fees"],
+    }
+    return sec1_html, sec2_html, sec3_html, extra_stats
+
+
 def generate_portfolio_dashboard(all_metrics: list[dict], reports_dir: Path, wallet: float = 1000.0):
     """Generate a rich, self-contained portfolio HTML dashboard.
 
@@ -416,7 +874,7 @@ def generate_portfolio_dashboard(all_metrics: list[dict], reports_dir: Path, wal
         )
         equity_curve_html = fig_eq.to_html(full_html=False, include_plotlyjs="cdn")
 
-    # ── Chart 7: Monthly Returns Heatmap
+    # ── Chart 7: Monthly Returns Heatmap (Dark Rounded-Tile Matrix)
     _monthly_data = {}
     for _m in all_metrics:
         _sym  = _m["Symbol"]
@@ -436,42 +894,69 @@ def generate_portfolio_dashboard(all_metrics: list[dict], reports_dir: Path, wal
 
     _all_months = sorted({mk for d in _monthly_data.values() for mk in d})
     _syms_hm    = [_m["Symbol"] for _m in all_metrics]
-    _z, _txt    = [], []
-    for _sym in _syms_hm:
-        _row = [_monthly_data.get(_sym, {}).get(mk, 0) / wallet * 100 for mk in _all_months]
-        _z.append(_row)
-        _txt.append([f"{v:+.1f}%" if v != 0 else "" for v in _row])
-    # Portfolio totals row
-    _port_row = [sum(_monthly_data.get(_s, {}).get(mk, 0) for _s in _syms_hm) / wallet * 100 for mk in _all_months]
-    _z.append(_port_row)
-    _txt.append([f"{v:+.1f}%" if v != 0 else "" for v in _port_row])
-    _syms_hm_full = _syms_hm + ["PORTFOLIO"]
     _month_labels = [pd.to_datetime(mk + "-01").strftime("%b '%y") for mk in _all_months]
 
     heatmap_html = ""
     if _all_months:
-        fig_hm = go.Figure(go.Heatmap(
-            z=_z,
-            x=_month_labels,
-            y=_syms_hm_full,
-            colorscale="RdYlGn",
-            zmid=0,
-            text=_txt,
-            texttemplate="%{text}",
-            textfont=dict(size=10),
-            colorbar=dict(title="% wallet", ticksuffix="%", len=0.85, thickness=14),
-            hovertemplate="<b>%{y}</b> | %{x}<br>Return: %{z:+.2f}% of wallet<extra></extra>",
-        ))
-        fig_hm.update_layout(
-            title="Monthly Returns Heatmap (% of $1,000 Wallet)",
-            height=max(380, len(_syms_hm_full) * 40 + 130),
-            plot_bgcolor="#0f172a", paper_bgcolor="#0f172a",
-            font=dict(color="#e2e8f0"),
-            xaxis=dict(tickangle=-30, side="top", gridcolor="#1e293b"),
-            yaxis=dict(autorange="reversed"),
-            margin=dict(l=110, r=90, t=90, b=30),
-        )
-        heatmap_html = fig_hm.to_html(full_html=False, include_plotlyjs="cdn")
+        _coin_vals = [
+            abs(_monthly_data.get(_s, {}).get(mk, 0) / wallet * 100)
+            for _s in _syms_hm for mk in _all_months
+        ]
+        _max_coin_pct = max(_coin_vals, default=1.0) or 1.0
+        _port_vals = [
+            abs(sum(_monthly_data.get(_s, {}).get(mk, 0) for _s in _syms_hm) / wallet * 100)
+            for mk in _all_months
+        ]
+        _max_port_pct = max(_port_vals, default=1.0) or 1.0
+
+        def _tile_cell(val_pct: float, pnl_usd: float, sym_lbl: str, m_lbl: str, max_scale: float) -> str:
+            if pnl_usd == 0:
+                return f"<div class='hm-tile empty' title='{sym_lbl} | {m_lbl}: No trades'></div>"
+            ratio = min(abs(val_pct) / max_scale, 1.0)
+            alpha = 0.24 + 0.68 * ratio
+            if val_pct >= 0:
+                bg = f"rgba(16,185,129,{alpha:.2f})"
+                bd = "rgba(16,185,129,0.55)"
+                tc = "#ecfdf5"
+            else:
+                bg = f"rgba(244,63,94,{alpha:.2f})"
+                bd = "rgba(244,63,94,0.55)"
+                tc = "#fff1f2"
+            return (
+                f"<div class='hm-tile' style='background:{bg};border-color:{bd};color:{tc};' "
+                f"title='{sym_lbl} | {m_lbl} | P&amp;L: ${pnl_usd:+,.2f} ({val_pct:+.1f}% of wallet)'>"
+                f"{val_pct:+.1f}%</div>"
+            )
+
+        _hm_rows = ""
+        for _sym in _syms_hm:
+            _cells = ""
+            for mk, ml in zip(_all_months, _month_labels):
+                _usd = _monthly_data.get(_sym, {}).get(mk, 0)
+                _pct = _usd / wallet * 100
+                _cells += _tile_cell(_pct, _usd, _sym, ml, _max_coin_pct)
+            _hm_rows += f"<div class='hm-row'><div class='hm-sym'>{_sym}</div><div class='hm-tiles' style='grid-template-columns:repeat({len(_all_months)},1fr);'>{_cells}</div></div>"
+
+        # Portfolio total row
+        _pcells = ""
+        for mk, ml in zip(_all_months, _month_labels):
+            _pusd = sum(_monthly_data.get(_s, {}).get(mk, 0) for _s in _syms_hm)
+            _ppct = _pusd / wallet * 100
+            _pcells += _tile_cell(_ppct, _pusd, "PORTFOLIO", ml, _max_port_pct)
+        _hm_rows += f"<div class='hm-row hm-total'><div class='hm-sym'>PORTFOLIO</div><div class='hm-tiles' style='grid-template-columns:repeat({len(_all_months)},1fr);'>{_pcells}</div></div>"
+
+        _lbl_cells = "".join(f"<div class='hm-mlbl'>{ml}</div>" for ml in _month_labels)
+        _hm_footer = f"<div class='hm-row'><div class='hm-sym'></div><div class='hm-tiles' style='grid-template-columns:repeat({len(_all_months)},1fr);'>{_lbl_cells}</div></div>"
+
+        heatmap_html = f"""
+        <div class="hm-wrap">
+          <div class="panel-head">
+            <span>🟩 Monthly Returns Heatmap (% of ${wallet:,.0f} Wallet)</span>
+            <span class="muted" style="font-size:0.75rem;">Hover tiles for exact P&amp;L</span>
+          </div>
+          {_hm_rows}
+          {_hm_footer}
+        </div>"""
 
     # ── Summary table rows
     table_rows = ""
@@ -525,6 +1010,10 @@ def generate_portfolio_dashboard(all_metrics: list[dict], reports_dir: Path, wal
     run_date = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     data_start = min(m.get("Start Date", "N/A") for m in all_metrics)
     data_end   = max(m.get("End Date",   "N/A") for m in all_metrics)
+
+    diag = _build_trade_diagnostics(all_metrics, wallet)
+    sec1_html, sec2_html, sec3_html, extra_stats = _build_diagnostic_html(diag, wallet)
+    avg_hold_str = extra_stats.get("avg_hold_str", "—")
 
     html = f"""<!DOCTYPE html>
 <html lang="en">
@@ -741,6 +1230,114 @@ def generate_portfolio_dashboard(all_metrics: list[dict], reports_dir: Path, wal
   }}
   .insight-item:last-child {{ border-bottom: none; }}
   .insight-val {{ font-family: 'JetBrains Mono', monospace; font-size: 0.82rem; }}
+  /* ── Dark Analytics Panels (Dynamic vs Fixed, Monthly, Compounding, Temporal) */
+  .mono {{ font-family: 'JetBrains Mono', monospace; }}
+  .muted {{ color: var(--muted); }}
+  .warn {{ color: var(--warn); }}
+  .analytics-split {{
+    display: grid;
+    grid-template-columns: 1.55fr 1fr;
+    gap: 20px;
+    align-items: stretch;
+  }}
+  .two-equal {{
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+  }}
+  .diag-grid-3 {{
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 20px;
+  }}
+  @media (max-width: 1100px) {{
+    .analytics-split, .two-equal, .diag-grid-3 {{ grid-template-columns: 1fr; }}
+  }}
+  .panel-card {{
+    background: #0f172a;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px 18px;
+    display: flex;
+    flex-direction: column;
+  }}
+  .panel-head {{
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 0.88rem;
+    font-weight: 600;
+    color: var(--text);
+    margin-bottom: 12px;
+    gap: 8px;
+  }}
+  .badge-pos {{ color: #10b981; font-size: 0.78rem; font-family: 'JetBrains Mono', monospace; font-weight: 600; }}
+  .badge-neg {{ color: #f43f5e; font-size: 0.78rem; font-family: 'JetBrains Mono', monospace; font-weight: 600; }}
+  .badge-cyan {{ color: #38bdf8; font-size: 0.78rem; font-family: 'JetBrains Mono', monospace; font-weight: 600; }}
+  .badge-muted {{ color: var(--muted); font-size: 0.75rem; }}
+  .scroll-table {{
+    overflow-y: auto;
+    max-height: 555px;
+    border-radius: 8px;
+  }}
+  .compact-table {{ width: 100%; border-collapse: collapse; font-size: 0.78rem; }}
+  .compact-table thead th {{
+    padding: 8px 10px;
+    font-size: 0.68rem;
+    color: var(--muted);
+    border-bottom: 1px solid var(--border);
+    position: sticky;
+    top: 0;
+    background: #0f172a;
+  }}
+  .compact-table tbody td {{ padding: 8px 10px; border-bottom: 1px solid rgba(30,41,59,0.6); }}
+  .pill-pos {{
+    background: rgba(16,185,129,0.16); color: #10b981; border: 1px solid rgba(16,185,129,0.35);
+    padding: 2px 7px; border-radius: 4px; font-size: 0.68rem; font-weight: 600;
+  }}
+  .pill-neg {{
+    background: rgba(244,63,94,0.16); color: #f43f5e; border: 1px solid rgba(244,63,94,0.35);
+    padding: 2px 7px; border-radius: 4px; font-size: 0.68rem; font-weight: 600;
+  }}
+  .bar-block {{ display: flex; flex-direction: column; gap: 6px; }}
+  .bar-labels {{ display: flex; justify-content: space-between; font-size: 0.78rem; font-weight: 600; }}
+  .progress-track {{
+    width: 100%; height: 8px; background: rgba(244,63,94,0.35);
+    border-radius: 999px; overflow: hidden;
+  }}
+  .progress-hit {{ height: 100%; background: linear-gradient(90deg, #38bdf8, #10b981); border-radius: 999px; }}
+  .progress-gp  {{ height: 100%; background: #10b981; border-radius: 999px; }}
+  .tile-year-row {{ display: flex; align-items: flex-start; gap: 12px; margin-top: 10px; }}
+  .tile-year-row > span {{ padding-top: 6px; font-size: 0.82rem; }}
+  .tile-grid {{ display: grid; grid-template-columns: repeat(12, 1fr); gap: 8px; flex: 1; }}
+  .m-tile-col {{ display: flex; flex-direction: column; align-items: center; gap: 5px; }}
+  .m-tile {{
+    width: 100%; height: 28px; border-radius: 5px; border: 1px solid transparent;
+    cursor: default; transition: transform 0.12s;
+  }}
+  .m-tile:hover {{ transform: scale(1.06); }}
+  .m-tile.empty {{ background: #1e293b; border-color: rgba(51,65,85,0.6); }}
+  .m-tile-lbl {{ font-size: 0.7rem; color: var(--muted); }}
+  .hm-wrap {{ padding: 4px 6px; }}
+  .hm-row {{ display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }}
+  .hm-row.hm-total {{ margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }}
+  .hm-sym {{
+    width: 95px; flex-shrink: 0; font-family: 'JetBrains Mono', monospace;
+    font-size: 0.75rem; font-weight: 600; color: var(--text); text-align: right;
+  }}
+  .hm-row.hm-total .hm-sym {{ color: var(--accent2); }}
+  .hm-tiles {{ display: grid; gap: 6px; flex: 1; }}
+  .hm-tile {{
+    height: 30px; border-radius: 5px; border: 1px solid transparent;
+    display: flex; align-items: center; justify-content: center;
+    font-family: 'JetBrains Mono', monospace; font-size: 0.7rem; font-weight: 600;
+    cursor: default; transition: transform 0.12s;
+  }}
+  .hm-tile:hover {{ transform: scale(1.05); }}
+  .hm-tile.empty {{ background: #1e293b; border-color: rgba(51,65,85,0.5); }}
+  .hm-mlbl {{ text-align: center; font-size: 0.72rem; color: var(--muted); padding-top: 2px; }}
+  .diag-kv-list {{ margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); }}
+  .diag-kv {{ display: flex; justify-content: space-between; font-size: 0.78rem; padding: 4px 0; color: var(--muted); }}
   /* ── Footer */
   footer {{
     text-align: center;
@@ -800,6 +1397,10 @@ def generate_portfolio_dashboard(all_metrics: list[dict], reports_dir: Path, wal
   </div>
 </div>
 
+{sec1_html}
+{sec2_html}
+{sec3_html}
+
 <!-- Charts row 1 -->
 <div class="section">
   <div class="section-title">📊 Performance Overview</div>
@@ -848,7 +1449,7 @@ def generate_portfolio_dashboard(all_metrics: list[dict], reports_dir: Path, wal
       <div class="insight-item"><span>Best Profit Factor</span> <span class="insight-val pos">{highest_pf['Symbol']} {min(highest_pf.get('Profit Factor', 0), 100):.2f}</span></div>
       <div class="insight-item"><span>Avg Profit Factor</span> <span class="insight-val">{avg_pf:.2f}</span></div>
       <div class="insight-item"><span>Profitable coins</span> <span class="insight-val pos">{sum(1 for m in all_metrics if m.get('Total Return %', 0) > 0)}/{len(all_metrics)}</span></div>
-      <div class="insight-item"><span>Avg Hold per Trade</span> <span class="insight-val">—</span></div>
+      <div class="insight-item"><span>Avg Hold per Trade</span> <span class="insight-val">{avg_hold_str}</span></div>
     </div>
   </div>
 </div>

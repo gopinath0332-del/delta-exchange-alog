@@ -265,23 +265,30 @@ multi_coin:
         atr_margin_multiplier: 2.0
         target_margin: 100
         log_file: logs/pi.log
-      # ── 4h ──────────────────────────────────────────────────────
-      - symbol: DEEPUSD
-        timeframe: 4h
+      - symbol: WLDUSD
+        timeframe: 2h
         candle_type: heikin-ashi
         leverage: 5
         position_sizing_type: "atr"
         atr_margin_multiplier: 2.0
         target_margin: 100
-        log_file: logs/deep.log
-      - symbol: NVDABUSD
-        timeframe: 4h
+        log_file: logs/wld.log
+      - symbol: KITEUSD
+        timeframe: 2h
         candle_type: heikin-ashi
         leverage: 5
         position_sizing_type: "atr"
         atr_margin_multiplier: 2.0
         target_margin: 100
-        log_file: logs/nvdab.log
+        log_file: logs/kite.log
+      - symbol: AIOTUSD
+        timeframe: 2h
+        candle_type: heikin-ashi
+        leverage: 5
+        position_sizing_type: "atr"
+        atr_margin_multiplier: 2.0
+        target_margin: 100
+        log_file: logs/aiot.log
   # bb_breakout:
   #   mode: paper
   #   symbols:
@@ -414,6 +421,12 @@ single_coin:
     leverage: 5
     target_margin: 100
   SNDKB:
+    leverage: 5
+    target_margin: 100
+  KITE:
+    leverage: 5
+    target_margin: 100
+  AIOT:
     leverage: 5
     target_margin: 100
 
