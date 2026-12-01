@@ -36,26 +36,28 @@ from backtest.candle_transform import apply_heikin_ashi
 
 
 # ─── Portfolio definition ────────────────────────────────────────────────────
-# Mirrors multi_coin.donchian_channel in settings.yaml
-PORTFOLIO = [
-    # ── 1h ──────────────────────────────────────────────────────
-    {"symbol": "PIPPINUSD",  "timeframe": "1h", "candle_type": "heikin-ashi", "leverage": 5},
-    {"symbol": "BANKUSD",    "timeframe": "1h", "candle_type": "heikin-ashi", "leverage": 5},
-    {"symbol": "SKYAIUSD",   "timeframe": "1h", "candle_type": "heikin-ashi", "leverage": 5},
-    {"symbol": "RIVERUSD",   "timeframe": "1h", "candle_type": "heikin-ashi", "leverage": 5},
-    {"symbol": "BEATUSD",    "timeframe": "1h", "candle_type": "heikin-ashi", "leverage": 5},
-    # ── 2h ──────────────────────────────────────────────────────
-    {"symbol": "HUSD",       "timeframe": "2h", "candle_type": "heikin-ashi", "leverage": 5},
-    {"symbol": "EVAAUSD",    "timeframe": "2h", "candle_type": "heikin-ashi", "leverage": 5},
-    {"symbol": "ZECUSD",     "timeframe": "2h", "candle_type": "heikin-ashi", "leverage": 5},
-    {"symbol": "PIUSD",      "timeframe": "2h", "candle_type": "heikin-ashi", "leverage": 5},
-    # ── 4h ──────────────────────────────────────────────────────
-    {"symbol": "DEEPUSD",    "timeframe": "4h", "candle_type": "heikin-ashi", "leverage": 5},
-    {"symbol": "NVDAXUSD",   "timeframe": "4h", "candle_type": "heikin-ashi", "leverage": 5},
-]
-
+# Dynamically loaded from multi_coin.donchian_channel.symbols in settings.yaml
 STRATEGY_NAME = "donchian_channel"
 INITIAL_PORTFOLIO_CAPITAL = 1000.0  # Total portfolio budget in USD
+
+
+def load_portfolio_from_settings(config, strategy_name: str = STRATEGY_NAME) -> list[dict]:
+    """Load portfolio coin definitions from settings.yaml (multi_coin.<strategy>.symbols)."""
+    multi_coin_cfg = config.settings.get("multi_coin", {})
+    strategy_cfg = multi_coin_cfg.get(strategy_name, {})
+    raw_symbols = strategy_cfg.get("symbols", []) or []
+
+    portfolio = []
+    for entry in raw_symbols:
+        if not isinstance(entry, dict) or not entry.get("symbol") or not entry.get("timeframe"):
+            continue
+        portfolio.append({
+            "symbol": entry["symbol"],
+            "timeframe": str(entry["timeframe"]),
+            "candle_type": entry.get("candle_type", "standard"),
+            "leverage": entry.get("leverage", 5),
+        })
+    return portfolio
 
 # Subfolder name for this portfolio run's data files  
 TF_TO_SUBFOLDER = {
@@ -70,9 +72,10 @@ def find_csv(data_root: str, symbol: str, timeframe: str) -> Path | None:
     """Locate a symbol's CSV file across timeframe subfolders."""
     subfolder = TF_TO_SUBFOLDER.get(timeframe)
     if subfolder:
-        p = Path(data_root) / subfolder / f"{symbol}_{timeframe}.csv"
-        if p.exists():
-            return p
+        for base in (Path(data_root), Path(data_root) / "Futures"):
+            p = base / subfolder / f"{symbol}_{timeframe}.csv"
+            if p.exists():
+                return p
     # Fallback: flat directory
     p = Path(data_root) / f"{symbol}_{timeframe}.csv"
     return p if p.exists() else None
@@ -924,6 +927,11 @@ def main():
             logger.warning(f"Could not fetch metadata ({e}). Using hardcoded defaults.")
 
     config = get_config()
+    portfolio = load_portfolio_from_settings(config, STRATEGY_NAME)
+    if not portfolio:
+        logger.error(f"No symbols found under multi_coin.{STRATEGY_NAME}.symbols in settings.yaml. Exiting.")
+        sys.exit(1)
+
     data_root = args.data_folder or r"D:\Workspace\crypto-backtest-data"
 
     total_capital = args.capital
@@ -931,7 +939,7 @@ def main():
     # risk/trade = 1.5% x $1,000 = $15  |  margin cap = 7% x $1,000 = $70
     per_coin_capital = total_capital  # <-- shared wallet reference
     logger.info(
-        f"Portfolio: {len(PORTFOLIO)} coins | Shared wallet: ${total_capital:,.0f} | "
+        f"Portfolio (from settings.yaml): {len(portfolio)} coins | Shared wallet: ${total_capital:,.0f} | "
         f"Risk/trade: ${total_capital * 0.015:,.2f} (1.5%) | "
         f"Margin cap/trade: ${total_capital * 0.07:,.2f} (7%)"
     )
@@ -939,10 +947,10 @@ def main():
     reporter = Reporter(reports_dir=args.reports_dir)
     all_metrics = []
 
-    for i, coin_cfg in enumerate(PORTFOLIO, 1):
+    for i, coin_cfg in enumerate(portfolio, 1):
         sym = coin_cfg["symbol"]
         tf  = coin_cfg["timeframe"]
-        logger.info(f"[{i}/{len(PORTFOLIO)}] Backtesting {sym} ({tf})...")
+        logger.info(f"[{i}/{len(portfolio)}] Backtesting {sym} ({tf})...")
         try:
             metrics = run_single_coin(
                 coin_cfg=coin_cfg,
