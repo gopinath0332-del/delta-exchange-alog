@@ -126,7 +126,7 @@ strategies:
     enter_period: 20 # Enter channel (highest high period)
     exit_period: 10 # Exit channel (lowest low period)
     atr_period: 16 # ATR calculation period
-    atr_mult_tp: 4.0 # ATR multiplier for take profit
+    atr_mult_tp: 6.0 # ATR multiplier for take profit (optimized via portfolio sweep from 4.0)
     atr_mult_trail: 2.0 # ATR multiplier for trailing stop
     enable_partial_tp: true # Enable partial TP by default (updated from Pine)
     partial_pct: 0.5 # 50% partial exit when enabled

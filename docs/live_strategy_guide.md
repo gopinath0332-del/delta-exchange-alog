@@ -64,8 +64,8 @@ Entries are evaluated **only on closed candles** when `current_position == 0`:
 ### Initial Levels Set on Entry
 Upon entry (and recalculated from the actual exchange execution price `exec_price` in [core/runner.py](file:///d:/Workspace/delta-exchange-alog/core/runner.py)):
 - **Partial TP Level:**
-  - Long: `entry_price + (ATR * 4.0)` (`atr_mult_tp: 4.0`)
-  - Short: `entry_price - (ATR * 4.0)`
+  - Long: `entry_price + (ATR * 6.0)` (`atr_mult_tp: 6.0`)
+  - Short: `entry_price - (ATR * 6.0)`
 - **Initial Trailing Stop Level:**
   - Long: `entry_price - (ATR * 2.0)` (`atr_mult_trail: 2.0`)
   - Short: `entry_price + (ATR * 2.0)`

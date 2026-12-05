@@ -53,7 +53,7 @@ Guidance for AI coding agents working in this repository.
    - **Why `max_margin_usd: 1000.0`:** Prevents compounding from scaling single-trade margin above `$1,000` (`$5,000` notional at `5x`) into illiquid altcoin orderbooks. Both live (`execute_strategy_signal`) and backtest engines enforce it.
    - **Even Contract Rounding:** When `enable_partial_tp = True`, `calculate_position_size` must return an **even** integer `>= 2` so 50% partial exits split cleanly.
 3. **Active Live Strategy (`donchian_channel`):**
-   - `enable_partial_tp: true` (`50%` exit at `4.0 × ATR` on live tick price) — kept enabled for higher win rate, lower drawdown, and better Sharpe across the portfolio.
+   - `enable_partial_tp: true` (`50%` exit at `6.0 × ATR` on live tick price) — kept enabled for higher win rate, lower drawdown, and better Sharpe across the portfolio.
    - `pnl_exit_pct: null`, `stop_loss_pct: null`, `enable_profit_milestones: false` — intentionally disabled so winning trend trades are not cut early.
    - `historical_days: 90` — required for iterative Heikin Ashi `Open` convergence.
 4. **Adding a New Coin:**

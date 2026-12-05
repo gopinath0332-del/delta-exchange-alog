@@ -654,7 +654,7 @@ def _build_diagnostic_html(diag: dict, wallet: float) -> tuple[str, str, str, di
     return sec1_html, sec2_html, sec3_html, extra_stats
 
 
-def generate_portfolio_dashboard(all_metrics: list[dict], reports_dir: Path, wallet: float = 1000.0):
+def generate_portfolio_dashboard(all_metrics: list[dict], reports_dir: Path, wallet: float = 1000.0, sw_res: dict | None = None):
     """Generate a rich, self-contained portfolio HTML dashboard.
 
     Live-accurate model:
@@ -1024,6 +1024,86 @@ def generate_portfolio_dashboard(all_metrics: list[dict], reports_dir: Path, wal
     sec1_html, sec2_html, sec3_html, extra_stats = _build_diagnostic_html(diag, wallet)
     avg_hold_str = extra_stats.get("avg_hold_str", "—")
 
+    # ── Shared-Wallet KPIs & Per-Coin Table (if available)
+    if sw_res:
+        kpi_ret_pct = sw_res["return_pct"]
+        kpi_net_pnl = sw_res["net_pnl"]
+        kpi_final = sw_res["final_wallet"]
+        kpi_ret_sub = f"${kpi_net_pnl:+,.2f} net P&L (Isolated sum: {total_return_pct:+.2f}%)"
+        kpi_final_sub = f"Started at ${wallet:,.0f} | Max locked: ${sw_res['max_locked_margin']:,.0f}"
+        kpi_trades_lbl = "Shared-Wallet Entries"
+        kpi_trades_val = f"{sw_res['total_entries']}"
+        kpi_trades_sub = f"{sw_res['total_exits']} exits | Capped: {sw_res['capped_entries']} | Skipped: {sw_res['skipped_entries']}"
+        kpi_wr_lbl = "Shared-Wallet Win Rate"
+        kpi_wr_val = f"{sw_res['win_rate']:.2f}%"
+        kpi_wr_sub = "Across all shared-wallet exits"
+        kpi_pf_lbl = "Shared-Wallet PF"
+        kpi_pf_val = f"{sw_res['profit_factor']:.2f}"
+        kpi_pf_sub = f"Max trade margin: ${sw_res['max_trade_margin_seen']:,.2f}"
+        kpi_dd_lbl = "Shared-Wallet Max DD"
+        kpi_dd_val = f"-{sw_res['max_dd_pct']:.2f}%"
+        kpi_dd_sub = f"Peak wallet: ${sw_res['peak_wallet']:,.2f}"
+
+        sw_rows = ""
+        for row in sw_res.get("per_coin", []):
+            pf_str = "inf" if row["PF"] == float("inf") else f"{row['PF']:.2f}"
+            pnl_cls = "pos" if row["NetPnL"] >= 0 else "neg"
+            sw_rows += (
+                f"<tr>"
+                f"<td class='symbol'>{row['Symbol']}</td>"
+                f"<td>{row['TF']}</td>"
+                f"<td>{row['Exits']}</td>"
+                f"<td>{row['WinRate']:.1f}%</td>"
+                f"<td>{pf_str}</td>"
+                f"<td class='{pnl_cls}'>${row['NetPnL']:+,.2f}</td>"
+                f"<td>${row['MaxMargin']:,.2f}</td>"
+                f"</tr>"
+            )
+        sw_table_html = f"""
+<div class="section">
+  <div class="section-title">🏦 True Shared-Wallet Per-Coin Breakdown (Chronological | Locked Margin Pool | $1k Cap)</div>
+  <div class="table-wrapper">
+    <table>
+      <thead>
+        <tr>
+          <th>Symbol</th><th>TF</th><th>Exits</th><th>Win %</th><th>Profit Factor</th><th>Net P&L ($)</th><th>Max Trade Margin</th>
+        </tr>
+      </thead>
+      <tbody>{sw_rows}</tbody>
+      <tfoot>
+        <tr class="tfoot-row">
+          <td colspan="2">TOTAL SHARED WALLET</td>
+          <td>{sw_res['total_exits']}</td>
+          <td>{sw_res['win_rate']:.2f}%</td>
+          <td>{sw_res['profit_factor']:.2f}</td>
+          <td class="{'pos' if kpi_net_pnl >= 0 else 'neg'}">${kpi_net_pnl:+,.2f} ({kpi_ret_pct:+.2f}%)</td>
+          <td>${sw_res['max_trade_margin_seen']:,.2f}</td>
+        </tr>
+      </tfoot>
+    </table>
+  </div>
+</div>
+"""
+    else:
+        kpi_ret_pct = total_return_pct
+        kpi_net_pnl = pnl_total
+        kpi_final = total_final
+        kpi_ret_sub = f"${pnl_total:+,.2f} net P&L"
+        kpi_final_sub = f"Shared wallet started at ${wallet:,.0f}"
+        kpi_trades_lbl = "Total Trades"
+        kpi_trades_val = f"{total_trades}"
+        kpi_trades_sub = f"Across {len(all_metrics)} coins"
+        kpi_wr_lbl = "Avg Win Rate"
+        kpi_wr_val = f"{avg_wr:.1f}%"
+        kpi_wr_sub = "Portfolio average"
+        kpi_pf_lbl = "Avg Profit Factor"
+        kpi_pf_val = f"{avg_pf:.2f}"
+        kpi_pf_sub = "Portfolio average"
+        kpi_dd_lbl = "Worst Max Drawdown"
+        kpi_dd_val = f"-{max_dd:.1f}%"
+        kpi_dd_sub = "Single-coin worst case"
+        sw_table_html = ""
+
     html = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -1374,37 +1454,39 @@ def generate_portfolio_dashboard(all_metrics: list[dict], reports_dir: Path, wal
 
 <!-- KPI Cards -->
 <div class="kpi-grid">
-  <div class="kpi-card {'pos' if total_return_pct >= 0 else 'neg'}">
-    <div class="kpi-label">Portfolio Return</div>
-    <div class="kpi-value {'pos' if total_return_pct >= 0 else 'neg'}">{total_return_pct:+.2f}%</div>
-    <div class="kpi-sub">${pnl_total:+,.2f} net P&L</div>
+  <div class="kpi-card {'pos' if kpi_ret_pct >= 0 else 'neg'}">
+    <div class="kpi-label">{'Shared-Wallet Return' if sw_res else 'Portfolio Return'}</div>
+    <div class="kpi-value {'pos' if kpi_ret_pct >= 0 else 'neg'}">{kpi_ret_pct:+.2f}%</div>
+    <div class="kpi-sub">{kpi_ret_sub}</div>
   </div>
-  <div class="kpi-card {'pos' if total_final > wallet else 'neg'}">
-    <div class="kpi-label">Final Portfolio Value</div>
-    <div class="kpi-value neutral">${total_final:,.2f}</div>
-    <div class="kpi-sub">Shared wallet started at ${wallet:,.0f}</div>
+  <div class="kpi-card {'pos' if kpi_final > wallet else 'neg'}">
+    <div class="kpi-label">{'Final Shared Wallet' if sw_res else 'Final Portfolio Value'}</div>
+    <div class="kpi-value neutral">${kpi_final:,.2f}</div>
+    <div class="kpi-sub">{kpi_final_sub}</div>
   </div>
   <div class="kpi-card accent">
-    <div class="kpi-label">Total Trades</div>
-    <div class="kpi-value neutral">{total_trades}</div>
-    <div class="kpi-sub">Across {len(all_metrics)} coins</div>
+    <div class="kpi-label">{kpi_trades_lbl}</div>
+    <div class="kpi-value neutral">{kpi_trades_val}</div>
+    <div class="kpi-sub">{kpi_trades_sub}</div>
   </div>
   <div class="kpi-card cyan">
-    <div class="kpi-label">Avg Win Rate</div>
-    <div class="kpi-value neutral">{avg_wr:.1f}%</div>
-    <div class="kpi-sub">Portfolio average</div>
+    <div class="kpi-label">{kpi_wr_lbl}</div>
+    <div class="kpi-value neutral">{kpi_wr_val}</div>
+    <div class="kpi-sub">{kpi_wr_sub}</div>
   </div>
   <div class="kpi-card warn">
-    <div class="kpi-label">Avg Profit Factor</div>
-    <div class="kpi-value neutral">{avg_pf:.2f}</div>
-    <div class="kpi-sub">Portfolio average</div>
+    <div class="kpi-label">{kpi_pf_lbl}</div>
+    <div class="kpi-value neutral">{kpi_pf_val}</div>
+    <div class="kpi-sub">{kpi_pf_sub}</div>
   </div>
   <div class="kpi-card neg">
-    <div class="kpi-label">Worst Max Drawdown</div>
-    <div class="kpi-value neg">-{max_dd:.1f}%</div>
-    <div class="kpi-sub">Single-coin worst case</div>
+    <div class="kpi-label">{kpi_dd_lbl}</div>
+    <div class="kpi-value neg">{kpi_dd_val}</div>
+    <div class="kpi-sub">{kpi_dd_sub}</div>
   </div>
 </div>
+
+{sw_table_html}
 
 {sec1_html}
 {sec2_html}
@@ -1577,8 +1659,13 @@ def main():
         logger.error("No successful backtests. Exiting.")
         sys.exit(1)
 
+    # -- True Chronological Shared-Wallet Portfolio Simulation (with locked margin, slippage, & max_margin_usd)
+    from backtest.portfolio_engine import SharedWalletPortfolioEngine
+    coin_batches = [m["_raw_batch"] for m in all_metrics if "_raw_batch" in m]
+    sw_res = SharedWalletPortfolioEngine(initial_wallet=total_capital).run(coin_batches) if coin_batches else None
+
     logger.info("Generating portfolio dashboard...")
-    dash_path = generate_portfolio_dashboard(all_metrics, reporter.reports_dir, wallet=total_capital)
+    dash_path = generate_portfolio_dashboard(all_metrics, reporter.reports_dir, wallet=total_capital, sw_res=sw_res)
     logger.info(f"Portfolio dashboard: {dash_path.resolve()}")
 
     # -- Terminal summary (live-accurate: shared wallet model)
@@ -1617,11 +1704,8 @@ def main():
     print(f"\n  [Folder] Individual reports : {Path(args.reports_dir).resolve()}")
     print(f"  [Chart] Portfolio dashboard: {dash_path.resolve()}")
 
-    # -- True Chronological Shared-Wallet Portfolio Simulation (with locked margin, slippage, & max_margin_usd)
-    from backtest.portfolio_engine import SharedWalletPortfolioEngine
-    coin_batches = [m["_raw_batch"] for m in all_metrics if "_raw_batch" in m]
-    if coin_batches:
-        sw_res = SharedWalletPortfolioEngine(initial_wallet=total_capital).run(coin_batches)
+    # -- True Chronological Shared-Wallet Portfolio Summary
+    if sw_res:
         print("\n" + "=" * 120)
         print(f"  {'TRUE SHARED-WALLET PORTFOLIO (Chronological | Locked Margin Pool | Real OHLC Fills | Slippage | $1k Cap)':^116}")
         print("=" * 120)
