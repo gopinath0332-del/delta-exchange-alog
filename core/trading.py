@@ -59,7 +59,8 @@ def calculate_position_size(
     sizing_method: str = "fixed",
     equity: Optional[float] = None,
     risk_pct: float = 0.01,
-    fractional_margin_cap: float = 0.2
+    fractional_margin_cap: float = 0.2,
+    max_margin_usd: Optional[float] = None
 ) -> int:
     """
     Calculate position size dynamically based on target margin (Fixed) or Account Equity (Fractional).
@@ -122,6 +123,8 @@ def calculate_position_size(
         actual_margin = (position_size * price * contract_value) / leverage
         limit_reference = target_margin if sizing_method == "fixed" else (equity * fractional_margin_cap)
         max_allowed_margin = limit_reference * (atr_margin_cap_multiplier or 1.5)
+        if max_margin_usd is not None and max_margin_usd > 0:
+            max_allowed_margin = min(max_allowed_margin, max_margin_usd)
         
         if actual_margin > max_allowed_margin:
             old_size = position_size
@@ -259,6 +262,7 @@ def get_trade_config(symbol: str, sizing_config: Optional[Dict[str, Any]] = None
     sizing_method = config.risk_management.sizing_method if hasattr(config, 'risk_management') else "fixed"
     risk_pct = config.risk_management.risk_pct_per_trade if hasattr(config, 'risk_management') else 0.01
     fractional_margin_cap = config.risk_management.fractional_margin_cap if hasattr(config, 'risk_management') else 0.2
+    max_margin_usd = getattr(config.risk_management, 'max_margin_usd', None) if hasattr(config, 'risk_management') else None
     atr_multiplier = config.risk_management.atr_margin_multiplier if hasattr(config, 'risk_management') else 2.0
     atr_margin_cap_multiplier = config.risk_management.atr_margin_cap_multiplier if hasattr(config, 'risk_management') else 1.5
 
@@ -287,6 +291,8 @@ def get_trade_config(symbol: str, sizing_config: Optional[Dict[str, Any]] = None
             target_margin = float(sizing_config["target_margin"])
         if "atr_margin_cap_multiplier" in sizing_config:
             atr_margin_cap_multiplier = float(sizing_config["atr_margin_cap_multiplier"])
+        if "max_margin_usd" in sizing_config:
+            max_margin_usd = float(sizing_config["max_margin_usd"]) if sizing_config["max_margin_usd"] is not None else None
         logger.debug(f"Loaded sizing_config overrides for {symbol.upper()} from multi-coin settings")
 
     # 6. Global kill-switch — single source of truth for order execution
@@ -304,7 +310,8 @@ def get_trade_config(symbol: str, sizing_config: Optional[Dict[str, Any]] = None
         "fractional_margin_cap": fractional_margin_cap,
         "settlement_asset": config.risk_management.settlement_asset if hasattr(config, 'risk_management') else "USDT",
         "atr_multiplier": atr_multiplier,
-        "atr_margin_cap_multiplier": atr_margin_cap_multiplier
+        "atr_margin_cap_multiplier": atr_margin_cap_multiplier,
+        "max_margin_usd": max_margin_usd,
     }
 
 
@@ -370,6 +377,7 @@ def execute_strategy_signal(
         sizing_method = trade_config.get('sizing_method', 'fixed')
         risk_pct = trade_config.get('risk_pct', 0.01)
         fractional_margin_cap = trade_config.get('fractional_margin_cap', 0.2)
+        max_margin_usd = trade_config.get('max_margin_usd', None)
         settlement_asset = trade_config.get('settlement_asset', 'USDT')
         atr_multiplier = trade_config.get('atr_multiplier', 2.0)
         atr_margin_cap_multiplier = trade_config.get('atr_margin_cap_multiplier', 1.5)
@@ -417,7 +425,8 @@ def execute_strategy_signal(
                     sizing_method=sizing_method,
                     equity=equity,
                     risk_pct=risk_pct,
-                    fractional_margin_cap=fractional_margin_cap
+                    fractional_margin_cap=fractional_margin_cap,
+                    max_margin_usd=max_margin_usd,
                 )
                 lot_size = order_size  # Store for notification
                 logger.info(f"Calculated size for {action}: {order_size} contracts (Method: {sizing_method})")

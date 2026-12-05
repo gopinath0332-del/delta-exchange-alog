@@ -17,8 +17,11 @@ timeframes:
 # Backtesting Configuration
 backtesting:
   initial_capital: 1000
-  # Delta Exchange fees unified (avg maker/taker + slippage)
-  commission: 0.0006 # 0.06% combined fixed fee estimate
+  # Delta Exchange fees + size-dependent slippage
+  commission: 0.0005 # 0.05% taker fee per side
+  slippage_base: 0.0010 # 0.10% base spread/slippage per side
+  slippage_impact_threshold_usd: 2500.0 # Notional USD above which market impact scales up
+  slippage_impact_rate: 0.0005 # +0.05% per $2,500 notional above threshold
   order_size_pct: 1.0 # Use 100% of flat initial capital per trade
   use_compounding: true # If true, use % of current equity instead of initial capital
   #Setting use_compounding: false gives a conservative 232% return on PIPPINUSD that uses $1000 flat per trade. Setting use_compounding: true gives a dynamic 579% return on PIPPINUSD that mimics TradingView exponentially compounding your profits for position sizing.
@@ -35,6 +38,8 @@ risk_management:
   sizing_method: "fractional" # Default to fractional risk sizing
   risk_pct_per_trade: 0.015  # Risk exactly 1.5% of equity per trade (Optimized for 10-coin portfolio)
   fractional_margin_cap: 0.07 # Max 7% of account as margin per trade (Safe buffer for 10-coin portfolio)
+  max_margin_usd: 1000.0 # Hard USD margin cap per trade ($1,000 max margin = $5,000 notional at 5x)
+  max_portfolio_margin_pct: 0.80 # Max 80% of shared wallet locked in open positions simultaneously
   settlement_asset: "USD"    # Your wallet uses "USD" instead of "USDT"
 
   # Global Profit Milestones — Optimized: exit 50% at >=50% PnL

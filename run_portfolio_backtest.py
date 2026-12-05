@@ -118,7 +118,8 @@ def run_single_coin(
 
     logger.info(f"[{symbol}] {len(df)} bars | {timeframe} | {internal_candle} candles")
 
-    # Apply Heikin Ashi transform
+    # Apply Heikin Ashi transform for signal generation, keeping raw OHLC for real fill prices
+    raw_df = df.copy()
     if internal_candle == "heikin_ashi":
         df = apply_heikin_ashi(df)
 
@@ -142,7 +143,7 @@ def run_single_coin(
     engine.initial_capital = per_coin_capital
     engine.equity = per_coin_capital
 
-    trades, equity_df = engine.run(df)
+    trades, equity_df = engine.run(df, raw_df=raw_df if internal_candle == "heikin_ashi" else None)
 
     # Restore config capital
     cfg.backtesting.initial_capital = original_capital
@@ -162,6 +163,14 @@ def run_single_coin(
     # Attach raw data so portfolio dashboard can build equity curve + monthly heatmap
     metrics["_equity_df"] = equity_df
     metrics["_trades"]    = trades
+    metrics["_raw_batch"] = {
+        "symbol": symbol,
+        "timeframe": timeframe,
+        "leverage": leverage,
+        "enable_partial_tp": getattr(strategy, "enable_partial_tp", False),
+        "stop_loss_pct": engine.stop_loss_pct,
+        "raw_trades": getattr(strategy, "trades", []),
+    }
 
     # Per-coin HTML report
     trades_df = pd.DataFrame(trades)
@@ -1607,6 +1616,23 @@ def main():
     print("=" * 120)
     print(f"\n  [Folder] Individual reports : {Path(args.reports_dir).resolve()}")
     print(f"  [Chart] Portfolio dashboard: {dash_path.resolve()}")
+
+    # -- True Chronological Shared-Wallet Portfolio Simulation (with locked margin, slippage, & max_margin_usd)
+    from backtest.portfolio_engine import SharedWalletPortfolioEngine
+    coin_batches = [m["_raw_batch"] for m in all_metrics if "_raw_batch" in m]
+    if coin_batches:
+        sw_res = SharedWalletPortfolioEngine(initial_wallet=total_capital).run(coin_batches)
+        print("\n" + "=" * 120)
+        print(f"  {'TRUE SHARED-WALLET PORTFOLIO (Chronological | Locked Margin Pool | Real OHLC Fills | Slippage | $1k Cap)':^116}")
+        print("=" * 120)
+        print(f"  Wallet: ${sw_res['initial_wallet']:,.2f} -> ${sw_res['final_wallet']:,.2f}  |  "
+              f"Net P&L: ${sw_res['net_pnl']:+,.2f} ({sw_res['return_pct']:+.2f}%)  |  "
+              f"Max DD: {sw_res['max_dd_pct']:.2f}%  |  Win%: {sw_res['win_rate']:.2f}%  |  PF: {sw_res['profit_factor']:.2f}")
+        print(f"  Entries: {sw_res['total_entries']}  |  Capped ($1k): {sw_res['capped_entries']}  |  "
+              f"Skipped (Margin Full): {sw_res['skipped_entries']}  |  "
+              f"Max Trade Margin: ${sw_res['max_trade_margin_seen']:,.2f}  |  "
+              f"Max Locked Margin: ${sw_res['max_locked_margin']:,.2f}")
+        print("=" * 120)
     print()
 
 

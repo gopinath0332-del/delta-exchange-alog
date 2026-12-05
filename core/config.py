@@ -21,6 +21,9 @@ class BacktestingConfig(BaseModel):
     order_size_pct: float = Field(default=1.0, gt=0, le=1.0)  # 100% of equity
     pyramiding: int = Field(default=0, ge=0)
     commission: float = Field(default=0.0, ge=0)
+    slippage_base: float = Field(default=0.001, ge=0)  # 0.10% base slippage per side
+    slippage_impact_threshold_usd: float = Field(default=2500.0, ge=0)
+    slippage_impact_rate: float = Field(default=0.0005, ge=0)  # +0.05% per threshold above
     data_folder: str = Field(default="data")
 
 
@@ -35,6 +38,8 @@ class RiskManagementConfig(BaseModel):
     sizing_method: str = Field(default="fractional") # "fixed" (old) or "fractional" (new)
     risk_pct_per_trade: float = Field(default=0.01, gt=0, le=1) # 1%
     fractional_margin_cap: float = Field(default=0.2, gt=0, le=1) # 20%
+    max_margin_usd: Optional[float] = Field(default=1000.0, gt=0) # Hard USD margin cap per trade
+    max_portfolio_margin_pct: float = Field(default=0.80, gt=0, le=1.0) # Max locked margin across portfolio
     settlement_asset: str = Field(default="USDT")
     atr_margin_multiplier: float = Field(default=2.0, gt=0)
     atr_margin_cap_multiplier: float = Field(default=1.5, gt=0)

@@ -8,6 +8,75 @@ from core.config import get_config
 
 logger = get_logger(__name__)
 
+
+def calculate_slippage_rate(
+    notional_usd: float,
+    slippage_base: float = 0.0,
+    threshold_usd: float = 2500.0,
+    impact_rate: float = 0.0,
+) -> float:
+    """Compute one-way slippage rate as base + linear market impact above threshold."""
+    if slippage_base <= 0 and impact_rate <= 0:
+        return 0.0
+    extra = max(0.0, notional_usd - threshold_usd)
+    impact = (extra / threshold_usd) * impact_rate if threshold_usd > 0 else 0.0
+    return slippage_base + impact
+
+
+def apply_slippage(
+    entry_price: float,
+    exit_price: float,
+    trade_type: str,
+    entry_slip: float,
+    exit_slip: float,
+) -> Tuple[float, float]:
+    """Apply adverse slippage to entry and exit fill prices."""
+    if trade_type == "LONG":
+        return entry_price * (1.0 + entry_slip), exit_price * (1.0 - exit_slip)
+    return entry_price * (1.0 - entry_slip), exit_price * (1.0 + exit_slip)
+
+
+def map_ha_trades_to_raw_ohlc(
+    raw_trades: List[Dict[str, Any]],
+    raw_df: Optional[pd.DataFrame],
+) -> List[Dict[str, Any]]:
+    """
+    Remap Heikin Ashi signal fill prices onto actual raw OHLC market prices.
+    - Entry price -> raw candle close at entry_time (when signal bar closes).
+    - Candle-close exits (TRAIL STOP, CHANNEL EXIT, PNL EXIT, CLOSED) -> raw candle close at exit_time.
+    - Intra-bar target/stop exits (PARTIAL, MILESTONE*, Fixed SL) -> trigger price clamped to raw [low, high].
+    """
+    if raw_df is None or raw_df.empty or not raw_trades:
+        return raw_trades
+
+    raw_lookup: Dict[str, Tuple[float, float, float, float]] = {}
+    times = raw_df["time"].values
+    opens = raw_df["open"].values
+    highs = raw_df["high"].values
+    lows = raw_df["low"].values
+    closes = raw_df["close"].values
+    for t, o, h, l, c in zip(times, opens, highs, lows, closes):
+        ts_sec = float(t) / 1000.0 if float(t) > 1e10 else float(t)
+        key = datetime.fromtimestamp(ts_sec, tz=timezone.utc).strftime("%d-%m-%y %H:%M")
+        raw_lookup[key] = (float(o), float(h), float(l), float(c))
+
+    for t in raw_trades:
+        e_key = str(t.get("entry_time", "")).split(" (")[0].strip()
+        if e_key in raw_lookup:
+            t["entry_price"] = raw_lookup[e_key][3]  # raw close
+
+        x_key = str(t.get("exit_time", "")).split(" (")[0].strip()
+        if x_key in raw_lookup and t.get("exit_price") and t["exit_price"] != "-":
+            _, r_high, r_low, r_close = raw_lookup[x_key]
+            status = str(t.get("status", "")).upper()
+            if status in ("PARTIAL", "EXCHANGE SL") or "MILESTONE" in status or "FIXED SL" in str(t.get("reason", "")).upper():
+                trig = float(t["exit_price"])
+                t["exit_price"] = min(max(trig, r_low), r_high)
+            else:
+                t["exit_price"] = r_close
+    return raw_trades
+
+
 class BacktestEngine:
     """Engine to simulate execution of trades and calculate equity over time."""
     
@@ -36,6 +105,9 @@ class BacktestEngine:
         
         # Use taker rate from metadata if available, otherwise fallback to config
         self.commission = self.metadata.get("taker_commission_rate", self.bt_config.commission)
+        self.slippage_base = getattr(self.bt_config, "slippage_base", 0.0)
+        self.slippage_threshold_usd = getattr(self.bt_config, "slippage_impact_threshold_usd", 2500.0)
+        self.slippage_impact_rate = getattr(self.bt_config, "slippage_impact_rate", 0.0)
         
         self.processed_trades = []
         self.equity_curve = []
@@ -130,15 +202,22 @@ class BacktestEngine:
             trade['mfe_price'] = round(mfe_price, 8)
             trade['mfe_pct']   = round((mfe_price / entry_price) * 100, 4)
 
-    def run(self, df: pd.DataFrame) -> Tuple[List[Dict[str, Any]], pd.DataFrame]:
+    def run(self, df: pd.DataFrame, raw_df: Optional[pd.DataFrame] = None) -> Tuple[List[Dict[str, Any]], pd.DataFrame]:
         logger.info(f"Running backtest for {self.symbol} on {self.timeframe} timeframe")
 
         # Run the strategy's built-in backtest logic to generate raw signals
         self.strategy.run_backtest(df)
         raw_trades = getattr(self.strategy, 'trades', [])
 
+        # If strategy ran on transformed (e.g. Heikin Ashi) candles, map fills to real OHLC
+        if raw_df is not None:
+            map_ha_trades_to_raw_ohlc(raw_trades, raw_df)
+            eval_df = raw_df
+        else:
+            eval_df = df
+
         # Annotate every raw trade with MAE / MFE
-        self._calculate_mae_mfe(df, raw_trades)
+        self._calculate_mae_mfe(eval_df, raw_trades)
 
         # Pre-pass: assign stable numeric IDs for partial tracking
         _next_id = 0
@@ -164,7 +243,7 @@ class BacktestEngine:
         self.process_trades(raw_trades)
 
         # Build per-candle mark-to-market equity curve
-        self.equity_curve = self._build_candle_equity_curve(df)
+        self.equity_curve = self._build_candle_equity_curve(eval_df)
 
         equity_df = pd.DataFrame(self.equity_curve)
         if len(equity_df) > 1:
@@ -191,6 +270,7 @@ class BacktestEngine:
         margin_cap = getattr(rm_config, 'fractional_margin_cap', 0.2)
         atr_mult = getattr(rm_config, 'atr_margin_multiplier', 2.0)
         atr_cap_mult = getattr(rm_config, 'atr_margin_cap_multiplier', 1.5)
+        max_margin_usd = getattr(rm_config, 'max_margin_usd', None)
         
         contract_val = get_contract_value(self.symbol)
         
@@ -221,7 +301,8 @@ class BacktestEngine:
                     atr=entry_atr,
                     atr_multiplier=atr_mult,
                     fractional_margin_cap=margin_cap,
-                    atr_margin_cap_multiplier=atr_cap_mult
+                    atr_margin_cap_multiplier=atr_cap_mult,
+                    max_margin_usd=max_margin_usd,
                 )
                 total_initial_size = size_for_full_trade
             else:
@@ -245,22 +326,27 @@ class BacktestEngine:
             else:
                 remaining_pct_map[trade_key] = new_remaining_pct
             
+            entry_notional = entry_price * position_size * contract_val
+            exit_notional = exit_price * position_size * contract_val
+            entry_slip = calculate_slippage_rate(entry_notional, self.slippage_base, self.slippage_threshold_usd, self.slippage_impact_rate)
+            exit_slip = calculate_slippage_rate(exit_notional, self.slippage_base, self.slippage_threshold_usd, self.slippage_impact_rate)
+            eff_entry, eff_exit = apply_slippage(entry_price, exit_price, trade['type'], entry_slip, exit_slip)
+
             if trade['type'] == 'LONG':
-                pnl = (exit_price - entry_price) * position_size * contract_val
+                pnl = (eff_exit - eff_entry) * position_size * contract_val
             else:
-                pnl = (entry_price - exit_price) * position_size * contract_val
+                pnl = (eff_entry - eff_exit) * position_size * contract_val
                 
             if self.stop_loss_pct is not None:
-                segment_margin = (position_size * entry_price * contract_val) / self.leverage
+                segment_margin = (position_size * eff_entry * contract_val) / self.leverage
                 max_loss = segment_margin * self.stop_loss_pct
                 if pnl < -max_loss:
                     pnl = -max_loss
                     price_diff = max_loss / (position_size * contract_val)
-                    exit_price = (entry_price - price_diff) if trade['type'] == 'LONG' else (entry_price + price_diff)
+                    eff_exit = (eff_entry - price_diff) if trade['type'] == 'LONG' else (eff_entry + price_diff)
                     trade['status'] = 'EXCHANGE SL'
                 
-            trade_dollar_volume = entry_price * position_size * contract_val
-            comm_cost = (trade_dollar_volume * self.commission) + ((exit_price * position_size * contract_val) * self.commission)
+            comm_cost = (eff_entry * position_size * contract_val * self.commission) + (eff_exit * position_size * contract_val * self.commission)
             
             net_pnl = pnl - comm_cost
             self.equity += net_pnl
