@@ -52,8 +52,15 @@ def assign_backtest_ids(raw_trades: List[Dict[str, Any]]) -> None:
 class SharedWalletPortfolioEngine:
     """Simulates multi-coin execution against a single shared wallet and locked margin pool."""
 
-    def __init__(self, initial_wallet: float = 1000.0):
+    def __init__(
+        self,
+        initial_wallet: float = 1000.0,
+        sizing_method: str = "fractional",
+        fixed_target_margin: float = 100.0,
+    ):
         self.initial_wallet = initial_wallet
+        self.sizing_method = sizing_method
+        self.fixed_target_margin = fixed_target_margin
         self.config = get_config()
         self.bt_config = self.config.backtesting
         self.rm_config = self.config.risk_management
@@ -160,7 +167,19 @@ class SharedWalletPortfolioEngine:
                     skipped_entries += 1
                     continue
 
-                if atr > 0:
+                if self.sizing_method == "fixed":
+                    size, _ = calculate_position_size(
+                        target_margin=self.fixed_target_margin,
+                        price=price,
+                        leverage=lev,
+                        contract_value=cv,
+                        enable_partial_tp=enable_ptp,
+                        sizing_type="margin",
+                        sizing_method="fixed",
+                        atr_margin_cap_multiplier=atr_cap_mult,
+                        max_margin_usd=max_margin_usd,
+                    )
+                elif atr > 0:
                     size, _ = calculate_position_size(
                         target_margin=0.0,
                         price=price,

@@ -17,6 +17,10 @@ Guidance for AI coding agents working in this repository.
   ```powershell
   .\venv\Scripts\python.exe run_portfolio_backtest.py --reports-dir reports/portfolio_realistic
   ```
+- **Run Walk-Forward & Slippage Stress Tests:**
+  ```powershell
+  .\venv\Scripts\python.exe run_stress_test.py
+  ```
 - **Run Live Multi-Coin Bot:**
   ```powershell
   .\venv\Scripts\python.exe run_terminal.py --multi-coin donchian_channel --non-interactive

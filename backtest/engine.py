@@ -57,7 +57,7 @@ def map_ha_trades_to_raw_ohlc(
     closes = raw_df["close"].values
     for t, o, h, l, c in zip(times, opens, highs, lows, closes):
         ts_sec = float(t) / 1000.0 if float(t) > 1e10 else float(t)
-        key = datetime.fromtimestamp(ts_sec, tz=timezone.utc).strftime("%d-%m-%y %H:%M")
+        key = datetime.fromtimestamp(ts_sec).strftime("%d-%m-%y %H:%M")
         raw_lookup[key] = (float(o), float(h), float(l), float(c))
 
     for t in raw_trades:
