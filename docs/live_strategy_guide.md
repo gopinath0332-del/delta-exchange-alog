@@ -2,6 +2,8 @@
 
 This document describes the active live trading strategy, entry/exit rules, position sizing (lot calculation), risk controls, and backtesting model as currently configured in the repository.
 
+> **Maintenance Note:** Any code or configuration change affecting strategy logic, entry/exit rules, indicators, position sizing/caps, or the active coin list **must** be reflected in this document immediately.
+
 ---
 
 ## 1. Strategy Overview & Active Portfolio
