@@ -17,6 +17,82 @@ from core.firestore_client import journal_trade, get_open_trade_by_symbol  # For
 
 logger = get_logger(__name__)
 
+def _extract_order_pnl(order_details: Optional[Dict[str, Any]]) -> Optional[float]:
+    """Extract realized PnL from a Delta Exchange order dictionary."""
+    if not order_details:
+        return None
+    pnl_val = order_details.get("realized_pnl")
+    if pnl_val is None and isinstance(order_details.get("meta_data"), dict):
+        pnl_val = order_details["meta_data"].get("pnl") or order_details["meta_data"].get("cashflow")
+    return float(pnl_val) if pnl_val is not None else None
+
+
+def _fetch_reconciliation_exit_details(
+    client: DeltaRestClient,
+    product_id: int,
+    expected_side: str,
+) -> tuple[Optional[float], Optional[float], Optional[float], Optional[Any]]:
+    """
+    Fetch realized PnL, fill price, fees, and order_id for an externally closed
+    position (e.g., exchange bracket stop-loss) from recent closed orders.
+    """
+    try:
+        now_us = int(time.time() * 1_000_000)
+        start_us = now_us - (24 * 3600 * 1_000_000)
+        history = client.get_order_history(
+            state="closed",
+            product_id=product_id,
+            start_time=start_us,
+            end_time=now_us,
+            page_size=20,
+        )
+        matching = [
+            o for o in (history or [])
+            if str(o.get("side", "")).lower() == expected_side.lower()
+            and float(o.get("size", 0) or 0) > 0
+            and float(o.get("unfilled_size", 0) or 0) < float(o.get("size", 0) or 0)
+        ]
+        if not matching:
+            return None, None, None, None
+
+        matching.sort(
+            key=lambda o: str(o.get("updated_at") or o.get("created_at") or ""),
+            reverse=True,
+        )
+        matched = matching[0]
+        pnl = _extract_order_pnl(matched)
+        fill_raw = matched.get("avg_fill_price") or matched.get("stop_price") or matched.get("limit_price")
+        fill_price = float(fill_raw) if fill_raw is not None else None
+        order_id = matched.get("id")
+
+        fees = None
+        for fee_key in ("paid_commission", "commission"):
+            if matched.get(fee_key) is not None:
+                fees = abs(float(matched[fee_key]))
+                break
+        if fees is None:
+            try:
+                fee_txns = client.get_wallet_transactions(
+                    transaction_types="commission",
+                    start_time_us=now_us - (3600 * 1_000_000),
+                    end_time_us=now_us,
+                    product_id=product_id,
+                )
+                if fee_txns:
+                    fees = abs(float(fee_txns[0].get("amount", 0)))
+            except Exception as fe:
+                logger.warning(f"Failed to fetch reconciliation commission txns: {fe}")
+
+        logger.info(
+            f"Reconciliation exit details fetched from order {order_id}: "
+            f"PnL={pnl}, Fill={fill_price}, Fees={fees}"
+        )
+        return pnl, fill_price, fees, order_id
+    except Exception as e:
+        logger.warning(f"Failed to fetch reconciliation exit details for product {product_id}: {e}")
+        return None, None, None, None
+
+
 def _parse_position_timestamp_us(created_at) -> Optional[int]:
     """
     Convert a position's created_at value to microseconds epoch.
@@ -803,10 +879,20 @@ def execute_strategy_signal(
         pnl = None
         funding_charges = None
         trading_fees = None
+        recon_order_id = None
         
         if not is_entry:
             # For exits, we want the ACTUAL realized P&L and commissions from the exchange.
-            if mode != "paper" and order and order.get('id'):
+            if mode != "paper" and is_reconciliation and order is None:
+                pnl, recon_fill, trading_fees, recon_order_id = _fetch_reconciliation_exit_details(
+                    client=client,
+                    product_id=product_id,
+                    expected_side=side,
+                )
+                if recon_fill:
+                    execution_price = recon_fill
+
+            elif mode != "paper" and order and order.get('id'):
                 # Resilient polling loop: wait for the order to be 'closed'
                 # to ensure realized_pnl and fill prices are finalized.
                 max_attempts = 3
@@ -825,10 +911,8 @@ def execute_strategy_signal(
                 try:
                     # 1. Fetch exact order details to get Realized PnL
                     if order_details:
-                        pnl_val = order_details.get('realized_pnl')
-                        if pnl_val is None and 'meta_data' in order_details:
-                            pnl_val = order_details['meta_data'].get('pnl') or order_details['meta_data'].get('cashflow')
-                        pnl = float(pnl_val) if pnl_val is not None else 0.0
+                        extracted_pnl = _extract_order_pnl(order_details)
+                        pnl = extracted_pnl if extracted_pnl is not None else 0.0
                         
                         # Update execution price if we have it from the order
                         if order_details.get('avg_fill_price'):
@@ -939,9 +1023,9 @@ def execute_strategy_signal(
         exit_price_for_journal = None
         
         # Get execution price (actual fill price from exchange)
-        actual_execution_price = None
-        if order and not mode == "paper":
-            actual_execution_price = float(order.get('avg_fill_price', 0)) if order.get('avg_fill_price') else None
+        actual_execution_price = execution_price if (mode != "paper" and execution_price) else None
+        if order and mode != "paper":
+            actual_execution_price = float(order.get('avg_fill_price', 0)) if order.get('avg_fill_price') else actual_execution_price
         
         # (trade_id was already resolved before order placement)
         
@@ -954,7 +1038,7 @@ def execute_strategy_signal(
             # Try to get entry price from active_position if available
             if active_position:
                 entry_price_for_journal = float(active_position.get('entry_price', 0.0)) or None
-            elif mode == "paper" and entry_price:
+            elif entry_price:
                 entry_price_for_journal = entry_price
         
         # --- Premium Metrics Calculation ---
@@ -1001,7 +1085,7 @@ def execute_strategy_signal(
                 margin_used=margin_used,
                 remaining_margin=remaining_margin,
                 product_id=product_id,
-                order_id=order.get('id') if order else None,
+                order_id=order.get('id') if order else recon_order_id,
                 # New Premium Metrics
                 slippage=slippage_usd,
                 initial_risk=risk_amount_usd,
@@ -1017,7 +1101,7 @@ def execute_strategy_signal(
             "success": True,
             "execution_price": actual_execution_price or price,
             "trade_id": trade_id,
-            "order_id": order.get("id") if order else None,
+            "order_id": order.get("id") if order else recon_order_id,
             "order_placed": bool(order and mode != "paper"),
             "paper_order": bool(order and mode == "paper"),
         }

@@ -94,8 +94,11 @@ When in an active position (`current_position != 0`), exits are checked in the f
    - **Long:** `close_closed <= lower_prev` → `EXIT_LONG` (closes remaining position).
    - **Short:** `close_closed >= upper_prev` → `EXIT_SHORT` (closes remaining position).
 
-4. **Disabled / Optional Exits (Current Settings):**
-   - `stop_loss_pct: null` (fixed hard margin SL disabled)
+4. **Hard Exchange Stop-Loss (`stop_loss_pct: 0.25`):**
+   - Places an intra-candle exchange bracket stop-market order on entry at `25%` of margin (`5.0%` raw price move at `5x` leverage), recalculated to the actual exchange fill price in [core/trading.py](file:///d:/Workspace/delta-exchange-alog/core/trading.py#L694-L734).
+   - **Long:** `fill_price * (1 - 0.25 / leverage)` | **Short:** `fill_price * (1 + 0.25 / leverage)`.
+
+5. **Disabled / Optional Exits (Current Settings):**
    - `pnl_exit_pct: null` (forced PnL % exit disabled so trends can run)
    - `enable_profit_milestones: false` (strategy override disables the global 50% milestone so full remaining size rides trends)
 
