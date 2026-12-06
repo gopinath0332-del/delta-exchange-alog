@@ -40,7 +40,7 @@ All indicators are computed on the **Heikin Ashi** candle series in [donchian_st
 | Indicator | Parameter | Formula / Definition |
 | :--- | :--- | :--- |
 | **Upper Donchian Channel** | `enter_period: 20` | Rolling max of HA `high` over `20` bars (checked against previous closed bar `upper_prev`) |
-| **Lower Donchian Channel** | `exit_period: 10` | Rolling min of HA `low` over `10` bars (checked against previous closed bar `lower_prev`) |
+| **Lower Donchian Channel** | `exit_period: 9` | Rolling min of HA `low` over `9` bars (checked against previous closed bar `lower_prev`) |
 | **ATR** | `atr_period: 16` | Exponentially weighted moving average (`ewm(span=16, adjust=False)`) of True Range |
 | **Trend EMA** | `ema_length: 100` | `ewm(span=100, adjust=False)` on `ema_source: "close"` |
 
@@ -57,7 +57,7 @@ Entries are evaluated **only on closed candles** when `current_position == 0`:
 
 ### Short Entry (`ENTRY_SHORT`)
 - `allow_short` is `True` (`trade_mode` is `"Short"` or `"Both"`)
-- `close_closed <= lower_prev` (closed HA close breaks below/equals the 10-bar lower channel of the previous bar)
+- `close_closed <= lower_prev` (closed HA close breaks below/equals the 9-bar lower channel of the previous bar)
 - `close_closed < ema_closed` (price is below the 100-EMA trend filter)
 - `min_long_days: 0` (duration gate disabled; shorts can trigger immediately without waiting on prior long duration)
 

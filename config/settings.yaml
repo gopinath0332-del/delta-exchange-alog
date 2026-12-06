@@ -124,7 +124,7 @@ strategies:
   donchian_channel:
     trade_mode: "Both" # "Long", "Short", "Both"
     enter_period: 20 # Enter channel (highest high period)
-    exit_period: 10 # Exit channel (lowest low period)
+    exit_period: 9 # Exit channel (lowest low period)
     atr_period: 16 # ATR calculation period
     atr_mult_tp: 6.0 # ATR multiplier for take profit (optimized via portfolio sweep from 4.0)
     atr_mult_trail: 2.0 # ATR multiplier for trailing stop

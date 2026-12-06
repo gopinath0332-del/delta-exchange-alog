@@ -36,7 +36,7 @@ Guidance for AI coding agents working in this repository.
 | **Config (Schema)** | [core/config.py](file:///d:/Workspace/delta-exchange-alog/core/config.py) | Pydantic models (`BacktestingConfig`, `RiskManagementConfig`) |
 | **Live Execution & Sizing** | [core/trading.py](file:///d:/Workspace/delta-exchange-alog/core/trading.py) | `calculate_position_size`, `get_trade_config`, `execute_strategy_signal` |
 | **Live Runner** | [core/runner.py](file:///d:/Workspace/delta-exchange-alog/core/runner.py) | Multi-coin / single-coin polling loop, reconciliation, order execution |
-| **Active Strategy** | [strategies/donchian_strategy.py](file:///d:/Workspace/delta-exchange-alog/strategies/donchian_strategy.py) | Live `donchian_channel` strategy (HA candles, 20/10 channels, 100-EMA, ATR trail + partial TP) |
+| **Active Strategy** | [strategies/donchian_strategy.py](file:///d:/Workspace/delta-exchange-alog/strategies/donchian_strategy.py) | Live `donchian_channel` strategy (HA candles, 20/9 channels, 100-EMA, raw-close ATR trail + partial TP) |
 | **Single-Coin Backtest** | [backtest/engine.py](file:///d:/Workspace/delta-exchange-alog/backtest/engine.py) | `BacktestEngine`, raw OHLC mapping (`map_ha_trades_to_raw_ohlc`), slippage helpers |
 | **Shared-Wallet Backtest** | [backtest/portfolio_engine.py](file:///d:/Workspace/delta-exchange-alog/backtest/portfolio_engine.py) | `SharedWalletPortfolioEngine` (chronological, locked margin pool, `$1k` cap) |
 | **Portfolio Runner** | [run_portfolio_backtest.py](file:///d:/Workspace/delta-exchange-alog/run_portfolio_backtest.py) | Runs all `multi_coin.donchian_channel` symbols + HTML dashboard + shared-wallet summary |
