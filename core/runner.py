@@ -387,6 +387,9 @@ def run_strategy_terminal(
                          l = df['low'].astype(float)
                          c = df['close'].astype(float)
                          
+                         # Preserve raw close for trailing stop / market-price checks
+                         df_ha['raw_close'] = c.values
+                         
                          # 1. HA Close
                          df_ha['close'] = (o + h + l + c) / 4.0
                          

@@ -41,6 +41,7 @@ class DonchianChannelStrategy(BaseStrategy):
         self.atr_period = cfg.get("atr_period", 16)
         self.atr_mult_tp = cfg.get("atr_mult_tp", 4.0)
         self.atr_mult_trail = cfg.get("atr_mult_trail", 2.0)
+        self.trail_stop_on_raw_close = cfg.get("trail_stop_on_raw_close", True)
         self.enable_partial_tp = cfg.get("enable_partial_tp", True)  # Changed default to True
         self.partial_pct = cfg.get("partial_pct", 0.5)
         self.stop_loss_pct = cfg.get("stop_loss_pct", None)  # Fixed stop loss % (e.g. 0.50 for 50%)
@@ -200,6 +201,7 @@ class DonchianChannelStrategy(BaseStrategy):
         
         # Data at Closed Index
         close_closed = df['close'].iloc[closed_idx]
+        raw_close_closed = float(df['raw_close'].iloc[closed_idx]) if 'raw_close' in df.columns else close_closed
         
         # Previous Index for Channel Logic (Channel[1])
         prev_idx = closed_idx - 1
@@ -251,12 +253,13 @@ class DonchianChannelStrategy(BaseStrategy):
                     
         # 2. Check Trailing Stop Hit (CLOSED CANDLE LOGIC - prevents false signals on wicks)
         if self.trailing_stop_level is not None:
-            if self.current_position == 1 and close_closed <= self.trailing_stop_level:
+            trail_check_price = raw_close_closed if self.trail_stop_on_raw_close else close_closed
+            if self.current_position == 1 and trail_check_price <= self.trailing_stop_level:
                 self.last_action_candle_ts = closed_candle_ts
-                return "EXIT_LONG", f"Trailing SL Hit: {close_closed:.4f} <= {self.trailing_stop_level:.4f}"
-            elif self.current_position == -1 and close_closed >= self.trailing_stop_level:
+                return "EXIT_LONG", f"Trailing SL Hit: {trail_check_price:.4f} <= {self.trailing_stop_level:.4f}"
+            elif self.current_position == -1 and trail_check_price >= self.trailing_stop_level:
                 self.last_action_candle_ts = closed_candle_ts
-                return "EXIT_SHORT", f"Trailing SL Hit: {close_closed:.4f} >= {self.trailing_stop_level:.4f}"
+                return "EXIT_SHORT", f"Trailing SL Hit: {trail_check_price:.4f} >= {self.trailing_stop_level:.4f}"
 
         # 3. PnL Exit: Close when unrealized margin PnL >= pnl_exit_pct (LIVE PRICE LOGIC)
         # Uses exchange unrealized PnL from live_pos_data when available for accuracy;
@@ -751,6 +754,7 @@ class DonchianChannelStrategy(BaseStrategy):
             
             current_time_ms = df['time'].iloc[i] * 1000
             close = df['close'].iloc[i]
+            raw_close = float(df['raw_close'].iloc[i]) if 'raw_close' in df.columns else close
             high = df['high'].iloc[i]
             low = df['low'].iloc[i]
             upper = upper_channel.iloc[i]
@@ -800,13 +804,14 @@ class DonchianChannelStrategy(BaseStrategy):
 
             # Trailing Stop Hit (Candle-Close: matches live behavior)
             if self.trailing_stop_level is not None:
-                if self.current_position == 1 and close <= self.trailing_stop_level:
-                    self.update_position_state("EXIT_LONG", current_time_ms, indicators, close, "Trailing SL Hit")
+                trail_check_price = raw_close if self.trail_stop_on_raw_close else close
+                if self.current_position == 1 and trail_check_price <= self.trailing_stop_level:
+                    self.update_position_state("EXIT_LONG", current_time_ms, indicators, trail_check_price, "Trailing SL Hit")
                     if self.long_entry_bar is not None:
                          self.last_long_duration_bars = i - self.long_entry_bar
                     continue
-                elif self.current_position == -1 and close >= self.trailing_stop_level:
-                    self.update_position_state("EXIT_SHORT", current_time_ms, indicators, close, "Trailing SL Hit")
+                elif self.current_position == -1 and trail_check_price >= self.trailing_stop_level:
+                    self.update_position_state("EXIT_SHORT", current_time_ms, indicators, trail_check_price, "Trailing SL Hit")
                     continue
             
             # Partial TP Check (if enabled and not already done)

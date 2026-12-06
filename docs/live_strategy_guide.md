@@ -76,10 +76,13 @@ Upon entry (and recalculated from the actual exchange execution price `exec_pric
 
 When in an active position (`current_position != 0`), exits are checked in the following order:
 
-1. **Trailing Stop Ratchet & Trigger (Candle-Close):**
-   - Each closed bar updates the trailing stop monotonically:
-     - **Long:** `new_stop = close_closed - (ATR * 2.0)`; updated only if `new_stop > trailing_stop_level`. Triggers `EXIT_LONG` if `close_closed <= trailing_stop_level`.
-     - **Short:** `new_stop = close_closed + (ATR * 2.0)`; updated only if `new_stop < trailing_stop_level`. Triggers `EXIT_SHORT` if `close_closed >= trailing_stop_level`.
+1. **Trailing Stop Ratchet & Trigger (Raw Candle-Close):**
+   - Each closed bar ratchets the trailing stop monotonically on the HA close:
+     - **Long:** `new_stop = close_closed - (ATR * 2.0)`; updated only if `new_stop > trailing_stop_level`.
+     - **Short:** `new_stop = close_closed + (ATR * 2.0)`; updated only if `new_stop < trailing_stop_level`.
+   - **Trigger (`trail_stop_on_raw_close: true`):** Evaluated against the **raw (standard) closed candle close** (`raw_close_closed`) rather than the lagging Heikin Ashi close:
+     - **Long:** `raw_close_closed <= trailing_stop_level` → `EXIT_LONG`.
+     - **Short:** `raw_close_closed >= trailing_stop_level` → `EXIT_SHORT`.
 
 2. **Partial Take Profit (Live Tick Price):**
    - `enable_partial_tp: true`, `partial_pct: 0.5` (`50%` of position).
