@@ -86,6 +86,8 @@ def run_single_coin(
     data_root: str,
     reporter: Reporter,
     per_coin_capital: float,
+    start_ts: int | None = None,
+    end_ts: int | None = None,
 ) -> dict | None:
     """Run backtest for one coin and return its metrics dict."""
     logger = get_logger(__name__)
@@ -108,12 +110,18 @@ def run_single_coin(
         logger.warning(f"[{symbol}] No data loaded from {filepath}")
         return None
 
-    # Filter to past 1 year
-    now_ts = int(time.time())
-    one_year_ago_ts = now_ts - (365 * 24 * 3600)
-    df = df[df["time"] >= one_year_ago_ts].reset_index(drop=True)
+    # Filter by requested date range (or default to past 1 year)
+    if start_ts is not None:
+        df = df[df["time"] >= start_ts]
+    else:
+        now_ts = int(time.time())
+        one_year_ago_ts = now_ts - (365 * 24 * 3600)
+        df = df[df["time"] >= one_year_ago_ts]
+    if end_ts is not None:
+        df = df[df["time"] <= end_ts]
+    df = df.reset_index(drop=True)
     if df.empty:
-        logger.warning(f"[{symbol}] No data within the past 1 year")
+        logger.warning(f"[{symbol}] No data within the requested date range")
         return None
 
     logger.info(f"[{symbol}] {len(df)} bars | {timeframe} | {internal_candle} candles")
@@ -1603,6 +1611,10 @@ def main():
                         help=f"Total portfolio capital in USD (default: {INITIAL_PORTFOLIO_CAPITAL})")
     parser.add_argument("--reports-dir", type=str, default="reports/portfolio",
                         help="Output directory for HTML reports (default: reports/portfolio)")
+    parser.add_argument("--start-date", type=str, default=None,
+                        help="Filter backtest start date (YYYY-MM-DD, UTC). Defaults to past 1 year.")
+    parser.add_argument("--end-date", type=str, default=None,
+                        help="Filter backtest end date (YYYY-MM-DD, UTC, inclusive end of day).")
     args = parser.parse_args()
 
     setup_logging(log_level="INFO")
@@ -1636,6 +1648,18 @@ def main():
         f"Margin cap/trade: ${total_capital * 0.07:,.2f} (7%)"
     )
 
+    start_ts = None
+    if args.start_date:
+        start_dt = datetime.strptime(args.start_date, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+        start_ts = int(start_dt.timestamp())
+
+    end_ts = None
+    if args.end_date:
+        end_dt = datetime.strptime(args.end_date, "%Y-%m-%d").replace(
+            hour=23, minute=59, second=59, tzinfo=timezone.utc
+        )
+        end_ts = int(end_dt.timestamp())
+
     reporter = Reporter(reports_dir=args.reports_dir)
     all_metrics = []
 
@@ -1649,6 +1673,8 @@ def main():
                 data_root=data_root,
                 reporter=reporter,
                 per_coin_capital=per_coin_capital,
+                start_ts=start_ts,
+                end_ts=end_ts,
             )
             if metrics:
                 all_metrics.append(metrics)

@@ -407,6 +407,7 @@ def execute_strategy_signal(
     atr: Optional[float] = None,
     sizing_config: Optional[Dict[str, Any]] = None,
     stop_loss_price: Optional[float] = None,
+    stop_loss_pct: Optional[float] = None,
     is_reconciliation: bool = False,
     trade_id: Optional[str] = None,
     strategy_current_position: int = 0,
@@ -762,32 +763,45 @@ def execute_strategy_signal(
                     return {"success": False, "error": str(e)}
 
                 # --- RECALCULATE SL USING ACTUAL FILL PRICE ---
-                # The initial_sl_price was calculated from the Heikin-Ashi closed candle price
-                # (close_closed) in check_signals(). The actual exchange fill price may differ
-                # (usually higher for longs, lower for shorts) due to HA smoothing vs real market.
-                # This would cause the realized SL loss-% to deviate from the configured value.
-                # Fix: preserve the same percentage-move ratio but anchor it to the fill price.
-                if is_entry and stop_loss_price and execution_price and original_signal_price > 0:
-                    if action == "ENTRY_LONG":
-                        # Percentage drop from HA-signal price to SL price
-                        sl_drop_pct = (original_signal_price - stop_loss_price) / original_signal_price
-                        adjusted_sl = round(execution_price * (1.0 - sl_drop_pct), 5)
+                # Prefer direct calculation from stop_loss_pct / leverage anchored to the
+                # actual exchange fill price so HA smoothing or forming-candle drift cannot
+                # distort the intended margin-loss cap. Fall back to preserving the
+                # percentage-move ratio against entry_price (or original_signal_price) if
+                # stop_loss_pct is not provided.
+                if is_entry and execution_price and execution_price > 0:
+                    if stop_loss_pct is not None and leverage > 0:
+                        sl_move_pct = stop_loss_pct / leverage
+                        if action == "ENTRY_LONG":
+                            adjusted_sl = round(execution_price * (1.0 - sl_move_pct), 8)
+                        else:
+                            adjusted_sl = round(execution_price * (1.0 + sl_move_pct), 8)
                         logger.info(
-                            f"SL recalculated to fill price: {adjusted_sl:.5f} "
-                            f"(was {stop_loss_price:.5f} based on HA-close {original_signal_price:.5f}, "
-                            f"fill={execution_price:.5f}, drop={sl_drop_pct*100:.2f}%)"
+                            f"SL anchored to fill price ({stop_loss_pct*100:.1f}% margin / {leverage}x): "
+                            f"{adjusted_sl:.5f} (fill={execution_price:.5f}, move={sl_move_pct*100:.2f}%, "
+                            f"pre-calc SL was {stop_loss_price})"
                         )
                         stop_loss_price = adjusted_sl
-                    elif action == "ENTRY_SHORT":
-                        # Percentage rise from HA-signal price to SL price
-                        sl_rise_pct = (stop_loss_price - original_signal_price) / original_signal_price
-                        adjusted_sl = round(execution_price * (1.0 + sl_rise_pct), 5)
-                        logger.info(
-                            f"SL recalculated to fill price: {adjusted_sl:.5f} "
-                            f"(was {stop_loss_price:.5f} based on HA-close {original_signal_price:.5f}, "
-                            f"fill={execution_price:.5f}, rise={sl_rise_pct*100:.2f}%)"
-                        )
-                        stop_loss_price = adjusted_sl
+                    elif stop_loss_price:
+                        sl_ref_price = entry_price if (entry_price and entry_price > 0) else original_signal_price
+                        if sl_ref_price > 0:
+                            if action == "ENTRY_LONG":
+                                sl_drop_pct = (sl_ref_price - stop_loss_price) / sl_ref_price
+                                adjusted_sl = round(execution_price * (1.0 - sl_drop_pct), 5)
+                                logger.info(
+                                    f"SL recalculated to fill price: {adjusted_sl:.5f} "
+                                    f"(was {stop_loss_price:.5f} based on ref {sl_ref_price:.5f}, "
+                                    f"fill={execution_price:.5f}, drop={sl_drop_pct*100:.2f}%)"
+                                )
+                                stop_loss_price = adjusted_sl
+                            elif action == "ENTRY_SHORT":
+                                sl_rise_pct = (stop_loss_price - sl_ref_price) / sl_ref_price
+                                adjusted_sl = round(execution_price * (1.0 + sl_rise_pct), 5)
+                                logger.info(
+                                    f"SL recalculated to fill price: {adjusted_sl:.5f} "
+                                    f"(was {stop_loss_price:.5f} based on ref {sl_ref_price:.5f}, "
+                                    f"fill={execution_price:.5f}, rise={sl_rise_pct*100:.2f}%)"
+                                )
+                                stop_loss_price = adjusted_sl
 
                 # --- EXCHANGE BRACKET STOP-LOSS --- (Skip if Reconciliation)
                 if is_entry and stop_loss_price and enable_orders and not is_reconciliation:
