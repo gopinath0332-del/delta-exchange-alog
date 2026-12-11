@@ -101,3 +101,5 @@ config/firestore-service-account.json
 **/firestore-service-account.json
 
 reports/
+*.csv
+*.html
