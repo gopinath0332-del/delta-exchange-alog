@@ -771,6 +771,7 @@ class DeltaRestClient:
         start_time: Optional[int] = None,
         end_time: Optional[int] = None,
         page_size: int = 100,
+        max_pages: Optional[int] = None,
     ) -> List[Dict[str, Any]]:
         """
         Get historical orders.
@@ -781,6 +782,7 @@ class DeltaRestClient:
             start_time: Start time in microseconds (epoch).
             end_time: End time in microseconds (epoch).
             page_size: Number of records per page (max 100).
+            max_pages: Optional cap on number of pages to fetch (None = all pages).
             
         Returns:
             List of order dictionaries.
@@ -807,6 +809,7 @@ class DeltaRestClient:
             
         all_orders: List[Dict[str, Any]] = []
         after_cursor: Optional[str] = None
+        pages_fetched = 0
         
         while True:
             if after_cursor:
@@ -825,6 +828,9 @@ class DeltaRestClient:
                 break
                 
             all_orders.extend(result)
+            pages_fetched += 1
+            if max_pages is not None and pages_fetched >= max_pages:
+                break
             
             meta = response.get("meta", {}) if isinstance(response, dict) else {}
             after_cursor = meta.get("after")

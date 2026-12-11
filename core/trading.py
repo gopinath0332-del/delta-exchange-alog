@@ -38,13 +38,11 @@ def _fetch_reconciliation_exit_details(
     """
     try:
         now_us = int(time.time() * 1_000_000)
-        start_us = now_us - (24 * 3600 * 1_000_000)
         history = client.get_order_history(
             state="closed",
             product_id=product_id,
-            start_time=start_us,
-            end_time=now_us,
             page_size=20,
+            max_pages=1,
         )
         matching = [
             o for o in (history or [])

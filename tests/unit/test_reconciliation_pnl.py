@@ -113,3 +113,17 @@ def test_execute_strategy_signal_reconciliation_journals_exchange_sl_pnl():
     assert kwargs["exit_price"] == 0.95
     assert kwargs["entry_price"] == 1.00
     assert kwargs["order_id"] == 777
+
+
+def test_fetch_reconciliation_exit_details_omits_start_time_and_caps_page():
+    client = MagicMock()
+    client.get_order_history.return_value = []
+
+    _fetch_reconciliation_exit_details(client=client, product_id=84926, expected_side="buy")
+
+    client.get_order_history.assert_called_once_with(
+        state="closed",
+        product_id=84926,
+        page_size=20,
+        max_pages=1,
+    )
