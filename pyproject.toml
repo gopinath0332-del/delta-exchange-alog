@@ -50,7 +50,9 @@ skips = ["B101", "B601"]
 [tool.pytest.ini_options]
 minversion = "7.0"
 addopts = "-ra -q --strict-markers --cov=. --cov-report=term-missing --cov-report=html"
-testpaths = ["tests"]
+# Default to the offline unit suite. Top-level tests/ hit the live Delta API and
+# production Firestore: run them explicitly, e.g. `pytest tests/test_sync.py`.
+testpaths = ["tests/unit"]
 python_files = ["test_*.py"]
 python_classes = ["Test*"]
 python_functions = ["test_*"]

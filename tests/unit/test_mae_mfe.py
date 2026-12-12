@@ -301,6 +301,11 @@ class TestProcessedTradeFields:
             mock_cfg.return_value.backtesting.order_size_pct    = 0.1
             mock_cfg.return_value.backtesting.commission        = 0.0005
             mock_cfg.return_value.backtesting.use_compounding   = False
+            # Slippage fields must be real numbers: a MagicMock breaks the
+            # `<=` comparisons in calculate_slippage_rate().
+            mock_cfg.return_value.backtesting.slippage_base     = 0.0
+            mock_cfg.return_value.backtesting.slippage_impact_threshold_usd = 2500.0
+            mock_cfg.return_value.backtesting.slippage_impact_rate = 0.0
             mock_cfg.return_value.settings = {}
 
             engine = BacktestEngine(

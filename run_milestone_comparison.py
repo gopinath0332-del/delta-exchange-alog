@@ -916,7 +916,9 @@ def main():
     )
     parser.add_argument(
         "--data-folder", type=str,
-        default=r"D:\Workspace\crypto-backtest-data\Futures",
+        default=os.path.join(
+            os.environ.get("BACKTEST_DATA_ROOT", r"D:\Workspace\crypto-backtest-data"), "Futures"
+        ),
         help="Root folder containing delta_crypto_data_XH subdirectories",
     )
     parser.add_argument(

@@ -696,7 +696,7 @@ def main():
         except Exception as e:
             logger.warning(f"Could not fetch metadata ({e}). Using hardcoded defaults.")
 
-    data_root = args.data_folder or r"D:\Workspace\crypto-backtest-data"
+    data_root = args.data_folder or os.environ.get("BACKTEST_DATA_ROOT", r"D:\Workspace\crypto-backtest-data")
     total_capital = args.capital
     per_coin_capital = total_capital  # shared wallet reference
 

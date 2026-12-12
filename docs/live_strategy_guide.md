@@ -8,7 +8,7 @@ This document describes the active live trading strategy, entry/exit rules, posi
 
 ## 1. Strategy Overview & Active Portfolio
 
-- **Strategy:** `donchian_channel` ([donchian_strategy.py](file:///d:/Workspace/delta-exchange-alog/strategies/donchian_strategy.py))
+- **Strategy:** `donchian_channel` ([donchian_strategy.py](../strategies/donchian_strategy.py))
 - **Mode:** `live` (`trade_mode: "Both"` — Long & Short)
 - **Candle Type:** Heikin Ashi (`90` days historical warmup so iterative HA Open converges)
 - **Leverage:** `5x` across all portfolio coins
@@ -16,7 +16,7 @@ This document describes the active live trading strategy, entry/exit rules, posi
 - **Order Kill Switch:** `ENABLE_ORDER_PLACEMENT` in `config/.env` (must be `true` to place live orders)
 - **Launch Command:** `python run_terminal.py --multi-coin donchian_channel --non-interactive`
 
-### Active Multi-Coin Portfolio ([settings.yaml](file:///d:/Workspace/delta-exchange-alog/config/settings.yaml#L206-L291))
+### Active Multi-Coin Portfolio ([settings.yaml](../config/settings.yaml))
 
 | Symbol | Timeframe | Candle Type | Leverage |
 | :--- | :---: | :---: | :---: |
@@ -35,7 +35,7 @@ This document describes the active live trading strategy, entry/exit rules, posi
 
 ## 2. Indicators & Signal Basis
 
-All indicators are computed on the **Heikin Ashi** candle series in [donchian_strategy.py](file:///d:/Workspace/delta-exchange-alog/strategies/donchian_strategy.py):
+All indicators are computed on the **Heikin Ashi** candle series in [donchian_strategy.py](../strategies/donchian_strategy.py):
 
 | Indicator | Parameter | Formula / Definition |
 | :--- | :--- | :--- |
@@ -62,7 +62,7 @@ Entries are evaluated **only on closed candles** when `current_position == 0`:
 - `min_long_days: 0` (duration gate disabled; shorts can trigger immediately without waiting on prior long duration)
 
 ### Initial Levels Set on Entry
-Upon entry (and recalculated from the actual exchange execution price `exec_price` in [core/runner.py](file:///d:/Workspace/delta-exchange-alog/core/runner.py)):
+Upon entry (and recalculated from the actual exchange execution price `exec_price` in [core/runner.py](../core/runner.py)):
 - **Partial TP Level:**
   - Long: `entry_price + (ATR * 6.0)` (`atr_mult_tp: 6.0`)
   - Short: `entry_price - (ATR * 6.0)`
@@ -95,7 +95,7 @@ When in an active position (`current_position != 0`), exits are checked in the f
    - **Short:** `close_closed >= upper_prev` → `EXIT_SHORT` (closes remaining position).
 
 4. **Hard Exchange Stop-Loss (`stop_loss_pct: 0.25`):**
-   - Places an intra-candle exchange bracket stop-market order on entry at `25%` of margin (`5.0%` raw price move at `5x` leverage), recalculated to the actual exchange fill price in [core/trading.py](file:///d:/Workspace/delta-exchange-alog/core/trading.py#L694-L734).
+   - Places an intra-candle exchange bracket stop-market order on entry at `25%` of margin (`5.0%` raw price move at `5x` leverage), recalculated to the actual exchange fill price in [core/trading.py](../core/trading.py).
    - **Long:** `fill_price * (1 - 0.25 / leverage)` | **Short:** `fill_price * (1 + 0.25 / leverage)`.
 
 5. **Disabled / Optional Exits (Current Settings):**
@@ -106,16 +106,16 @@ When in an active position (`current_position != 0`), exits are checked in the f
 
 ## 5. Lot Size (Position Size) Calculation
 
-Position sizing is handled by `calculate_position_size` in [core/trading.py](file:///d:/Workspace/delta-exchange-alog/core/trading.py#L49-L157) using `sizing_method: "fractional"`.
+Position sizing is handled by `calculate_position_size` in [core/trading.py](../core/trading.py) using `sizing_method: "fractional"`.
 
 ### Step 1: Fetch Account Equity
-In live trading (`execute_strategy_signal` in [core/trading.py](file:///d:/Workspace/delta-exchange-alog/core/trading.py#L397-L408)), total wallet `balance` for `settlement_asset: "USD"` is fetched from Delta Exchange (`client.get_wallet_balance()`).
+In live trading (`execute_strategy_signal` in [core/trading.py](../core/trading.py)), total wallet `balance` for `settlement_asset: "USD"` is fetched from Delta Exchange (`client.get_wallet_balance()`).
 
 ### Step 2: ATR-Based Risk Sizing
 $$\text{Risk Amount} = \text{Equity} \times \text{risk\_pct\_per\_trade}$$
 $$\text{Base Size (contracts)} = \frac{\text{Risk Amount}}{\text{ATR} \times \text{atr\_margin\_multiplier} \times \text{contract\_value}}$$
 
-Current parameters from [settings.yaml](file:///d:/Workspace/delta-exchange-alog/config/settings.yaml#L33-L39):
+Current parameters from [settings.yaml](../config/settings.yaml):
 - `risk_pct_per_trade`: `0.015` (`1.5%` of wallet equity per trade; e.g., `$15` on a `$1,000` wallet)
 - `atr_margin_multiplier`: `2.0`
 - `contract_value`: fetched from exchange product metadata (e.g., `1.0`, `0.001`, etc.)
@@ -151,7 +151,7 @@ Run the portfolio backtest with:
 .\venv\Scripts\python.exe run_portfolio_backtest.py --reports-dir reports/portfolio_realistic
 ```
 
-The backtester ([run_portfolio_backtest.py](file:///d:/Workspace/delta-exchange-alog/run_portfolio_backtest.py), [backtest/engine.py](file:///d:/Workspace/delta-exchange-alog/backtest/engine.py), [backtest/portfolio_engine.py](file:///d:/Workspace/delta-exchange-alog/backtest/portfolio_engine.py)) models:
+The backtester ([run_portfolio_backtest.py](../run_portfolio_backtest.py), [backtest/engine.py](../backtest/engine.py), [backtest/portfolio_engine.py](../backtest/portfolio_engine.py)) models:
 - **HA Signals + Raw OHLC Fills:** Signals run on Heikin Ashi candles, while entries, exits, MAE/MFE, and mark-to-market curves execute on actual raw OHLC prices.
 - **Taker Fee + Size-Dependent Slippage:** `commission: 0.0005` (`0.05%` per side) + `slippage_base: 0.0010` (`0.10%` per side) + `0.0005` per `$2,500` notional above `$2,500`.
 - **Chronological Shared-Wallet Pool:** `SharedWalletPortfolioEngine` simulates all 10 coins together on one `$1,000` wallet, tracking locked margin across concurrent positions (`max_portfolio_margin_pct: 0.80`) and enforcing `max_margin_usd: 1000.0`.

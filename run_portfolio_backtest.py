@@ -1636,7 +1636,7 @@ def main():
         logger.error(f"No symbols found under multi_coin.{STRATEGY_NAME}.symbols in settings.yaml. Exiting.")
         sys.exit(1)
 
-    data_root = args.data_folder or r"D:\Workspace\crypto-backtest-data"
+    data_root = args.data_folder or os.environ.get("BACKTEST_DATA_ROOT", r"D:\Workspace\crypto-backtest-data")
 
     total_capital = args.capital
     # LIVE-ACCURATE: every coin sizes against the FULL wallet, not a split.

@@ -1,6 +1,8 @@
 # Makefile for Delta Exchange Trading Platform
 
-.PHONY: help install install-dev setup lint format type-check test test-cov clean run-quickstart
+PYTHON ?= venv/bin/python
+
+.PHONY: help install install-dev setup lint format type-check test test-integration test-cov clean run-quickstart
 
 help:
 	@echo "Delta Exchange Trading Platform - Development Commands"
@@ -17,7 +19,8 @@ help:
 	@echo "  make pre-commit       Run pre-commit hooks on all files"
 	@echo ""
 	@echo "Testing:"
-	@echo "  make test             Run tests"
+	@echo "  make test             Run offline unit tests (safe)"
+	@echo "  make test-integration Run ALL tests incl. live API / production Firestore"
 	@echo "  make test-cov         Run tests with coverage report"
 	@echo ""
 	@echo "Utilities:"
@@ -32,7 +35,7 @@ install-dev:
 	pip install pre-commit
 
 setup:
-	python3.9 -m venv venv
+	python3 -m venv venv
 	. venv/bin/activate && pip install --upgrade pip
 	. venv/bin/activate && pip install -r requirements.txt
 	. venv/bin/activate && pre-commit install
@@ -66,10 +69,13 @@ pre-commit:
 	pre-commit run --all-files
 
 test:
-	pytest tests/ -v
+	$(PYTHON) -m pytest tests/unit -v --no-cov
+
+test-integration:
+	$(PYTHON) -m pytest tests/ -v
 
 test-cov:
-	pytest tests/ -v --cov=. --cov-report=term-missing --cov-report=html
+	$(PYTHON) -m pytest tests/unit -v --cov=. --cov-report=term-missing --cov-report=html
 	@echo ""
 	@echo "Coverage report generated in htmlcov/index.html"
 
@@ -83,4 +89,4 @@ clean:
 	rm -rf build/ dist/ htmlcov/ .coverage
 
 run-quickstart:
-	python3.9 quickstart.py
+	$(PYTHON) quickstart.py

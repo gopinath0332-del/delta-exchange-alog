@@ -14,6 +14,7 @@ Usage:
     python run_symbol_scanner.py --capital 1000 --top-n 20
 """
 
+import os
 import argparse
 import sys
 import time
@@ -37,7 +38,7 @@ from strategies.donchian_strategy import DonchianChannelStrategy
 
 # ─────────────────────────────────────────────────────────────
 STRATEGY_NAME   = "donchian_channel"
-DATA_ROOT       = r"D:\Workspace\crypto-backtest-data"
+DATA_ROOT       = os.environ.get("BACKTEST_DATA_ROOT", r"D:\Workspace\crypto-backtest-data")
 WALLET          = 1000.0       # shared portfolio wallet ($)
 LEVERAGE        = 5
 CANDLE_TYPE     = "heikin_ashi"

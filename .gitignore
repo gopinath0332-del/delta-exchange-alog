@@ -103,3 +103,7 @@ config/firestore-service-account.json
 reports/
 *.csv
 *.html
+
+# Claude Code personal settings & test state
+.claude/settings.local.json
+data/state_test/
