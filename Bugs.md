@@ -67,11 +67,12 @@ I've finished reading and the unit tests pass (36 of 36). Here is the report.
    - **Fix:** One offline test per finding, using a fake client and a synthetic DataFrame.
    - **If we skip it:** The same mistakes come back after the next change.
 
-8. **Wallet-balance parsing is copied 4 times** (`core/trading.py:844-885`, `core/runner.py:224-282`, `:1229-1252`, `:1335-1371`)
+8. **[FIXED] Wallet-balance parsing is copied 4 times** (`core/trading.py:844-885`, `core/runner.py:224-282`, `:1229-1252`, `:1335-1371`)
    - **What this is:** Four blocks that find the USD balance in the wallet response.
    - **Problem:** They already disagree: one reads `balance`, the others `available_balance`, and one falls back to the first asset whatever it is.
    - **Fix:** Keep one `find_balance(wallet_data, asset)` helper and call it from all four places. About -80 lines.
    - **If we skip it:** A change to the API response shape has to be fixed in four places.
+   - **Fix (done):** One `find_balance(wallet_data, asset)` in `core/trading.py` now serves all five copies (the four above plus the sizing lookup in `execute_strategy_signal`, which only handled `{"result": [...]}`). The three startup messages in `core/runner.py` share `_wallet_balance_str()`: USD, else USDT, else the first asset. Each caller keeps its field on purpose: sizing and trade alerts read total `balance` (equity), the startup message reads `available_balance`. Also fixes the single-coin startup message, where a found USDT balance was overwritten by the first asset. Net -104 lines. Test: `tests/unit/test_wallet_balance.py`.
 
 ## Nice to have
 

@@ -121,6 +121,19 @@ def _parse_position_timestamp_us(created_at) -> Optional[int]:
         return None
 
 
+def find_balance(wallet_data: Any, asset: str) -> Dict[str, Any]:
+    """Return the wallet entry for `asset` from any Delta wallet response shape, or {}.
+
+    Handles a bare list, ``{"result": [...]}``, ``{"result": {...}}`` and a dict keyed by asset.
+    """
+    data = wallet_data.get("result", wallet_data) if isinstance(wallet_data, dict) else wallet_data
+    if isinstance(data, list):
+        return next((b for b in data if isinstance(b, dict) and b.get("asset_symbol") == asset), {})
+    if isinstance(data, dict):
+        return data if data.get("asset_symbol") == asset else data.get(asset, {})
+    return {}
+
+
 def calculate_position_size(
     target_margin: float,
     price: float,
@@ -480,9 +493,7 @@ def execute_strategy_signal(
                 # Fetch account equity for Fractional sizing
                 equity = None
                 if sizing_method == "fractional":
-                    balances = client.get_wallet_balance()
-                    # Find specified settlement asset (e.g., USD or USDT)
-                    asset_data = next((b for b in balances.get('result', []) if b.get('asset_symbol') == settlement_asset), None)
+                    asset_data = find_balance(client.get_wallet_balance(), settlement_asset)
                     if asset_data:
                         # Use 'balance' (Total Equity) instead of 'available_balance'
                         equity = float(asset_data.get('balance', 0))
@@ -886,38 +897,12 @@ def execute_strategy_signal(
                 collateral_currency = product.get('settling_asset', {}).get('symbol') or 'USD'
                 logger.info(f"Looking for collateral currency: {collateral_currency}")
 
-                balance_obj = {}
-                
-                # Robust parsing for different response structures
-                if isinstance(wallet_data, list):
-                    balance_obj = next((b for b in wallet_data if b.get('asset_symbol') == collateral_currency), {})
-                elif isinstance(wallet_data, dict):
-                    # Handle nested 'result' key which is common in Delta API
-                    data_source = wallet_data.get('result', wallet_data)
-                    
-                    if isinstance(data_source, list):
-                        balance_obj = next((b for b in data_source if b.get('asset_symbol') == collateral_currency), {})
-                    elif isinstance(data_source, dict):
-                        # Sometimes result might be the balance object itself or map of assets
-                        if data_source.get('asset_symbol') == collateral_currency:
-                            balance_obj = data_source
-                        else:
-                            # Try finding by key if it's a dict of usage
-                            balance_obj = data_source.get(collateral_currency, {})
-
+                balance_obj = find_balance(wallet_data, collateral_currency)
                 if not balance_obj:
                     logger.warning(f"Could not find wallet balance for {collateral_currency} in response")
-                    # Log available assets to help debug
-                    if isinstance(wallet_data, dict):
-                        data_source = wallet_data.get('result', wallet_data)
-                        if isinstance(data_source, list):
-                            available_assets = [b.get('asset_symbol', 'unknown') for b in data_source]
-                            logger.warning(f"Available assets in response: {available_assets}")
                 else:
                     logger.info(f"Found balance object: {balance_obj}")
 
-                # Parse fields
-                # Parse fields
                 # Use 'balance' (Total Equity) instead of 'available_balance' for "cash value"
                 # as requested by the user to match the exchange dashboard.
                 remaining_margin = float(balance_obj.get('balance', 0.0))

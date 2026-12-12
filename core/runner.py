@@ -14,10 +14,23 @@ from core.logger import get_logger, HumanReadableFormatter
 from core.config import Config
 from notifications.manager import NotificationManager
 from api.rest_client import DeltaRestClient
-from core.trading import execute_strategy_signal, get_trade_config
+from core.trading import execute_strategy_signal, find_balance, get_trade_config
 from core.candle_aggregator import aggregate_candles_to_3h
 
 logger = get_logger(__name__)
+
+
+def _wallet_balance_str(wallet_data: Any) -> str:
+    """Startup display: available balance in USD, else USDT, else the first asset listed."""
+    for asset in ("USD", "USDT"):
+        obj = find_balance(wallet_data, asset)
+        if obj:
+            return f"${float(obj.get('available_balance', 0.0)):,.2f}"
+    data = wallet_data.get("result", wallet_data) if isinstance(wallet_data, dict) else wallet_data
+    if isinstance(data, list) and data and isinstance(data[0], dict):
+        first = data[0]
+        return f"${float(first.get('available_balance', 0.0)):,.2f} ({first.get('asset_symbol', '?')})"
+    return "N/A"
 
 def run_strategy_terminal(
     config: Config,
@@ -223,61 +236,8 @@ def run_strategy_terminal(
         wallet_balance_str = "N/A"
         try:
             logger.info("Fetching wallet balance for startup message...")
-            wallet_data = client.get_wallet_balance()
-            
-            # Get the collateral currency
-            # Delta Exchange uses 'USD' as the symbol (not USDT)
-            collateral_currency = "USD"
-            
-            balance_obj = {}
-            if isinstance(wallet_data, list):
-                # Log all available assets
-                available_assets = [b.get('asset_symbol', 'unknown') for b in wallet_data]
-                logger.info(f"Available assets in wallet (list): {available_assets}")
-                balance_obj = next((b for b in wallet_data if b.get('asset_symbol') == collateral_currency), {})
-            elif isinstance(wallet_data, dict):
-                data_source = wallet_data.get('result', wallet_data)
-                if isinstance(data_source, list):
-                    # Log all available assets
-                    available_assets = [b.get('asset_symbol', 'unknown') for b in data_source]
-                    logger.info(f"Available assets in wallet (dict->list): {available_assets}")
-                    balance_obj = next((b for b in data_source if b.get('asset_symbol') == collateral_currency), {})
-                elif isinstance(data_source, dict):
-                    # Log all keys in the dict
-                    logger.info(f"Wallet data keys: {list(data_source.keys())}")
-                    if data_source.get('asset_symbol') == collateral_currency:
-                        balance_obj = data_source
-                    else:
-                        balance_obj = data_source.get(collateral_currency, {})
-            
-            if balance_obj:
-                available_balance = float(balance_obj.get('available_balance', 0.0))
-                wallet_balance_str = f"${available_balance:,.2f}"
-                logger.info(f"Startup wallet balance: {wallet_balance_str}")
-            else:
-                # Try fallback to USDT if USD not found
-                collateral_currency_fallback = "USDT"
-                if isinstance(wallet_data, dict):
-                    data_source = wallet_data.get('result', wallet_data)
-                    if isinstance(data_source, list):
-                        balance_obj = next((b for b in data_source if b.get('asset_symbol') == collateral_currency_fallback), {})
-                        if balance_obj:
-                            available_balance = float(balance_obj.get('available_balance', 0.0))
-                            wallet_balance_str = f"${available_balance:,.2f}"
-                            logger.info(f"Startup wallet balance ({collateral_currency_fallback}): {wallet_balance_str}")
-                
-                if not balance_obj:
-                    logger.warning(f"Could not find {collateral_currency} or {collateral_currency_fallback} balance in wallet data")
-                    # Try to find ANY balance as fallback
-                if isinstance(wallet_data, dict):
-                    data_source = wallet_data.get('result', wallet_data)
-                    if isinstance(data_source, list) and len(data_source) > 0:
-                        # Use first available balance
-                        first_balance = data_source[0]
-                        asset_sym = first_balance.get('asset_symbol', 'Unknown')
-                        available_balance = float(first_balance.get('available_balance', 0.0))
-                        wallet_balance_str = f"${available_balance:,.2f} ({asset_sym})"
-                        logger.info(f"Using first available balance: {wallet_balance_str}")
+            wallet_balance_str = _wallet_balance_str(client.get_wallet_balance())
+            logger.info(f"Startup wallet balance: {wallet_balance_str}")
         except Exception as e:
             logger.warning(f"Failed to fetch wallet balance for startup: {e}")
     
@@ -1236,25 +1196,7 @@ def run_multi_symbol_terminal(
     shared_wallet_balance_str = "N/A"
     try:
         logger.info("Fetching wallet balance once for all symbol threads...")
-        wallet_data = shared_client.get_wallet_balance()
-        collateral_currency = "USD"
-        balance_obj = {}
-        if isinstance(wallet_data, list):
-            balance_obj = next((b for b in wallet_data if b.get('asset_symbol') == collateral_currency), {})
-        elif isinstance(wallet_data, dict):
-            data_source = wallet_data.get('result', wallet_data)
-            if isinstance(data_source, list):
-                balance_obj = next((b for b in data_source if b.get('asset_symbol') == collateral_currency), {})
-            elif isinstance(data_source, dict):
-                balance_obj = data_source if data_source.get('asset_symbol') == collateral_currency else data_source.get(collateral_currency, {})
-        if balance_obj:
-            shared_wallet_balance_str = f"${float(balance_obj.get('available_balance', 0.0)):,.2f}"
-        else:
-            # Fallback: use the first available asset balance
-            data_source = wallet_data.get('result', wallet_data) if isinstance(wallet_data, dict) else wallet_data
-            if isinstance(data_source, list) and data_source:
-                fb = data_source[0]
-                shared_wallet_balance_str = f"${float(fb.get('available_balance', 0.0)):,.2f} ({fb.get('asset_symbol', '?')})"
+        shared_wallet_balance_str = _wallet_balance_str(shared_client.get_wallet_balance())
         logger.info(f"Shared wallet balance for all threads: {shared_wallet_balance_str}")
     except Exception as e:
         logger.warning(f"Failed to fetch shared wallet balance: {e}")
@@ -1342,38 +1284,7 @@ def run_master_terminal(
     shared_wallet_balance_str = "N/A"
     try:
         logger.info("Master Service: Fetching shared wallet balance once for all threads...")
-        wallet_data = shared_client.get_wallet_balance()
-        collateral_currency = "USD"
-        balance_obj = {}
-        if isinstance(wallet_data, list):
-            balance_obj = next(
-                (b for b in wallet_data if b.get("asset_symbol") == collateral_currency), {}
-            )
-        elif isinstance(wallet_data, dict):
-            data_source = wallet_data.get("result", wallet_data)
-            if isinstance(data_source, list):
-                balance_obj = next(
-                    (b for b in data_source if b.get("asset_symbol") == collateral_currency), {}
-                )
-            elif isinstance(data_source, dict):
-                balance_obj = (
-                    data_source
-                    if data_source.get("asset_symbol") == collateral_currency
-                    else data_source.get(collateral_currency, {})
-                )
-        if balance_obj:
-            shared_wallet_balance_str = (
-                f"${float(balance_obj.get('available_balance', 0.0)):,.2f}"
-            )
-        else:
-            data_source = (
-                wallet_data.get("result", wallet_data)
-                if isinstance(wallet_data, dict)
-                else wallet_data
-            )
-            if isinstance(data_source, list) and data_source:
-                fb = data_source[0]
-                shared_wallet_balance_str = f"${float(fb.get('available_balance', 0.0)):,.2f} ({fb.get('asset_symbol', '?')})"
+        shared_wallet_balance_str = _wallet_balance_str(shared_client.get_wallet_balance())
         logger.info(f"Master Service: Shared wallet balance: {shared_wallet_balance_str}")
     except Exception as e:
         logger.warning(f"Master Service: Failed to fetch shared wallet balance: {e}")
