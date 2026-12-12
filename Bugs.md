@@ -54,11 +54,12 @@ I've finished reading and the unit tests pass (36 of 36). Here is the report.
    - **If we skip it:** One API error plus a sharp move can lose far more than 25% of margin.
    - **Fix (done):** The bracket is retried once after 2 s. If it fails again, the entry size is closed with a `reduce_only="true"` market order (so it can never open a reverse position) and a "position closed" alert is sent. The entry is still journalled; the next cycle's reconciliation sees the exchange flat and journals the exit with real PnL. If the close also fails, an `URGENT` alert asks for a manual close. Tests: `tests/unit/test_stop_loss_fallback.py`. Guide updated (exit rule 4).
 
-6. **When equity is missing, sizing falls back to 2 contracts** (`core/trading.py:198`, `:231-233`, `:509-512`)
+6. **[FIXED] When equity is missing, sizing falls back to 2 contracts** (`core/trading.py:198`, `:231-233`, `:509-512`)
    - **What this is:** Fractional sizing needs the wallet equity.
    - **Problem:** If the wallet call fails or "USD" is missing, `equity` is `None`. Then `equity * fractional_margin_cap` raises an error, the catch returns 2 contracts, and the trade goes ahead at a size nobody chose.
    - **Fix:** In fractional mode with no equity, skip the entry and return failure.
    - **If we skip it:** Sizes become silently wrong whenever the wallet API has trouble.
+   - **Fix (done):** In the live caller (`execute_strategy_signal`), a missing settlement balance, a failed wallet call, or an `ERROR` result from `calculate_position_size` now skips the entry: no order, no journal, `{"success": False}` to the runner, and an "Entry Skipped" Discord alert. `calculate_position_size` itself keeps its fallback because the backtests call it and never pass a missing equity. Tests: `tests/unit/test_entry_sizing_guard.py`. Guide updated (sizing Step 1).
 
 7. **The risky live logic has no tests** (`tests/unit/`)
    - **What this is:** The unit tests cover sizing, fees, reconciliation PnL, MAE/MFE (worst and best price reached during a trade) and error formatting.

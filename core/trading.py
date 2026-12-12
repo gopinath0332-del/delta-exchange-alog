@@ -10,6 +10,7 @@ import uuid
 import json
 import math
 from datetime import datetime
+from core.exceptions import TradingError
 from core.logger import get_logger
 from api.rest_client import DeltaRestClient
 from notifications.manager import NotificationManager
@@ -487,8 +488,8 @@ def execute_strategy_signal(
                         equity = float(asset_data.get('balance', 0))
                         logger.info(f"Fetched account equity ({settlement_asset}) for sizing: ${equity:.2f}")
                     else:
-                        logger.warning(f"{settlement_asset} balance not found. Falling back to target_margin.")
-                
+                        raise TradingError(f"{settlement_asset} balance not found in wallet")
+
                 # Calculate dynamic position size
                 order_size, justification = calculate_position_size(
                     target_margin=target_margin,
@@ -506,13 +507,15 @@ def execute_strategy_signal(
                     fractional_margin_cap=fractional_margin_cap,
                     max_margin_usd=max_margin_usd,
                 )
+                if justification.startswith("ERROR"):
+                    raise TradingError(justification)
                 lot_size = order_size  # Store for notification
                 logger.info(f"Calculated size for {action}: {order_size} contracts (Method: {sizing_method})")
             except Exception as e:
-                logger.error(f"Failed to calculate dynamic position size: {e}. Using default.")
-                order_size = 2 if enable_partial_tp else 1
-                justification = f"Error: {e}"
-                lot_size = order_size
+                # Never trade a size nobody chose: skip the entry instead of a default size.
+                logger.error(f"Failed to calculate position size for {symbol}: {e}. Entry skipped.")
+                notifier.send_error(f"Entry Skipped: {symbol}", f"{action} not placed: position size unavailable ({e})")
+                return {"success": False, "error": f"Position sizing failed: {e}"}
         elif action == "EXIT_LONG" or action == "EXIT_SHORT":
             # For final exits, fetch actual position size from exchange
             # to avoid selling more than what's actually held (e.g., after partial exits)

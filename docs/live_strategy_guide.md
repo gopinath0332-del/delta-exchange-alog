@@ -117,6 +117,7 @@ Position sizing is handled by `calculate_position_size` in [core/trading.py](../
 
 ### Step 1: Fetch Account Equity
 In live trading (`execute_strategy_signal` in [core/trading.py](../core/trading.py)), total wallet `balance` for `settlement_asset: "USD"` is fetched from Delta Exchange (`client.get_wallet_balance()`).
+If the wallet call fails, the `USD` balance is missing, or sizing errors, the entry is **skipped** (Discord alert "Entry Skipped") — it never falls back to a default 1–2 contract size.
 
 ### Step 2: ATR-Based Risk Sizing
 $$\text{Risk Amount} = \text{Equity} \times \text{risk\_pct\_per\_trade}$$
