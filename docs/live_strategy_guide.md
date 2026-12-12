@@ -98,6 +98,7 @@ When in an active position (`current_position != 0`), exits are checked in the f
 4. **Hard Exchange Stop-Loss (`stop_loss_pct: 0.25`):**
    - Places an intra-candle exchange bracket stop-market order on entry at `25%` of margin (`5.0%` raw price move at `5x` leverage), recalculated to the actual exchange fill price in [core/trading.py](../core/trading.py).
    - **Long:** `fill_price * (1 - 0.25 / leverage)` | **Short:** `fill_price * (1 + 0.25 / leverage)`.
+   - **If the bracket order fails:** it is retried once after 2 seconds. If it fails again, the new position is closed at once with a `reduce_only` market order (Discord alert "Stop-Loss Failed … position closed"); the next cycle's reconciliation journals that exit with the real PnL. If the emergency close also fails, an `URGENT` alert asks for a manual close. A position is never left open without an exchange stop silently.
 
 5. **Disabled / Optional Exits (Current Settings):**
    - `pnl_exit_pct: null` (forced PnL % exit disabled so trends can run)

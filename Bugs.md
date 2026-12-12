@@ -47,11 +47,12 @@ I've finished reading and the unit tests pass (36 of 36). Here is the report.
 
 ## Should fix
 
-5. **A failed stop-loss leaves the position without an exchange stop** (`core/trading.py:823-826`)
+5. **[FIXED] A failed stop-loss leaves the position without an exchange stop** (`core/trading.py:823-826`)
    - **What this is:** After each entry, the bot places a bracket stop at a 25% margin loss.
    - **Problem:** If that request fails, it only sends an alert. A 5x position then has no exchange stop until the strategy checks at the next candle close, 1–2 hours later.
    - **Fix:** Retry once. If it fails again, close the position with a market order.
    - **If we skip it:** One API error plus a sharp move can lose far more than 25% of margin.
+   - **Fix (done):** The bracket is retried once after 2 s. If it fails again, the entry size is closed with a `reduce_only="true"` market order (so it can never open a reverse position) and a "position closed" alert is sent. The entry is still journalled; the next cycle's reconciliation sees the exchange flat and journals the exit with real PnL. If the close also fails, an `URGENT` alert asks for a manual close. Tests: `tests/unit/test_stop_loss_fallback.py`. Guide updated (exit rule 4).
 
 6. **When equity is missing, sizing falls back to 2 contracts** (`core/trading.py:198`, `:231-233`, `:509-512`)
    - **What this is:** Fractional sizing needs the wallet equity.

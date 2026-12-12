@@ -806,27 +806,60 @@ def execute_strategy_signal(
 
                 # --- EXCHANGE BRACKET STOP-LOSS --- (Skip if Reconciliation)
                 if is_entry and stop_loss_price and enable_orders and not is_reconciliation:
-                    try:
-                        # Format price according to tick size precision
-                        tick_size = float(product.get('tick_size', '0.01'))
-                        p_decimals = 2
-                        if tick_size < 1:
-                            p_decimals = math.ceil(abs(math.log10(tick_size)))
-                        
-                        sl_price_str = f"{stop_loss_price:.{p_decimals}f}"
-                        
-                        logger.info(f"Placing exchange bracket stop-loss at {sl_price_str} for {symbol}")
-                        client.place_bracket_order(
-                            product_id=product_id,
-                            product_symbol=symbol,
-                            stop_price=sl_price_str,
-                            stop_order_type="market_order"
-                        )
-                        logger.info(f"Bracket stop-loss placed successfully for {symbol}")
-                    except Exception as sle:
-                        logger.error(f"Failed to place bracket stop-loss for {symbol}: {sle}")
-                        # Don't fail the whole trade if SL fails, but notify
-                        notifier.send_error(f"Stop-Loss Failed: {symbol}", f"Could not place bracket SL at {stop_loss_price}: {sle}")
+                    # Try twice; a position must never stay open without an exchange stop.
+                    sl_error = None
+                    for sl_attempt in range(2):
+                        try:
+                            # Format price according to tick size precision
+                            tick_size = float(product.get('tick_size', '0.01'))
+                            p_decimals = 2
+                            if tick_size < 1:
+                                p_decimals = math.ceil(abs(math.log10(tick_size)))
+
+                            sl_price_str = f"{stop_loss_price:.{p_decimals}f}"
+
+                            logger.info(f"Placing exchange bracket stop-loss at {sl_price_str} for {symbol}")
+                            client.place_bracket_order(
+                                product_id=product_id,
+                                product_symbol=symbol,
+                                stop_price=sl_price_str,
+                                stop_order_type="market_order"
+                            )
+                            logger.info(f"Bracket stop-loss placed successfully for {symbol}")
+                            sl_error = None
+                            break
+                        except Exception as sle:
+                            sl_error = sle
+                            logger.error(f"Failed to place bracket stop-loss for {symbol} (attempt {sl_attempt + 1}/2): {sle}")
+                            if sl_attempt == 0:
+                                time.sleep(2.0)
+
+                    if sl_error is not None:
+                        # Emergency close. The entry is still journalled; next cycle's
+                        # reconciliation sees the exchange flat and journals the exit with real PnL.
+                        close_side = "sell" if side == "buy" else "buy"
+                        try:
+                            client.place_order(
+                                product_id=product_id,
+                                size=order_size,
+                                side=close_side,
+                                order_type="market_order",
+                                reduce_only="true",
+                            )
+                            reason += " [SL FAILED - POSITION CLOSED]"
+                            logger.error(f"Bracket SL failed twice for {symbol}; position closed at market.")
+                            notifier.send_error(
+                                f"Stop-Loss Failed: {symbol} — position closed",
+                                f"Could not place bracket SL at {stop_loss_price} after 2 attempts ({sl_error}). "
+                                f"Closed {order_size} contract(s) at market.",
+                            )
+                        except Exception as ce:
+                            logger.error(f"Emergency close failed for {symbol}: {ce}")
+                            notifier.send_error(
+                                f"URGENT: {symbol} open WITHOUT stop-loss",
+                                f"Bracket SL failed ({sl_error}) and the emergency close failed ({ce}). "
+                                f"Close the position or set a stop manually.",
+                            )
             else:
                 logger.info("Skipping actual order placement (ENABLE_ORDER_PLACEMENT is false.)")  # noqa
 
