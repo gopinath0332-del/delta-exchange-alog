@@ -21,11 +21,12 @@ I've finished reading and the unit tests pass (36 of 36). Here is the report.
    - **If we skip it:** Missed entries are reported as done, and next cycle the bot journals a made-up exit.
    - **Fix (done):** `place_order` reads the position size once before the first attempt (new `_position_size` helper) and, after a timeout, counts the order as filled only if the size moved in the order's direction. If the size cannot be read (before the order or after the timeout), it no longer retries blindly: it raises, because a retry it cannot verify could double the order. This costs one extra `get_positions` call per real order. Test: `tests/unit/test_place_order_timeout.py`.
 
-3. **Early returns look like success to the runner** (`core/trading.py:438-440`, `core/trading.py:645-666`; read at `core/runner.py:796-817`)
+3. **[FIXED] Early returns look like success to the runner** (`core/trading.py:438-440`, `core/trading.py:645-666`; read at `core/runner.py:796-817`)
    - **What this is:** `execute_strategy_signal` returns `None` on its guard paths: product not found, duplicate entry, and "could not check positions".
    - **Problem:** The runner treats only `success is False` as failure, so `None` counts as success. If `get_positions` fails during an entry, no order is placed, but the strategy still updates itself to LONG/SHORT.
    - **Fix:** Make those `return` lines `return {"success": False, "error": "..."}`.
    - **If we skip it:** One API error makes the bot believe it is in a trade it never opened.
+   - **Fix (done):** All five bare returns now return `{"success": False, "error": ...}`: product not found, unknown action, duplicate entry (paper and live), and position check failed. The runner then skips the state update. A failed exit on these paths is stored as `pending_exit_action` and retried next cycle while the position is open. Tests: `test_entry_reports_failure_when_position_check_fails` and `test_entry_reports_failure_when_product_missing` in `tests/unit/test_reconciliation_pnl.py`.
 
 4. **[FIXED] Live partial take-profit checks the Heikin Ashi close, not the live price** (`strategies/donchian_strategy.py:228`, `:295-299`)
    - **What this is:** The guide says the 50% partial exit fires when the live price touches entry ± 6×ATR. (Heikin Ashi, or HA, is a smoothed candle: its close is the average of open, high, low and close.)

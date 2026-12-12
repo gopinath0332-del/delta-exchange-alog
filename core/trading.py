@@ -440,7 +440,7 @@ def execute_strategy_signal(
         
         if not product:
             logger.error(f"Could not find product for symbol {symbol}")
-            return
+            return {"success": False, "error": f"Product not found: {symbol}"}
             
         product_id = product['id']
         contract_value = float(product.get('contract_value', 1.0)) # Usually 0.001 BTC or similar
@@ -639,7 +639,7 @@ def execute_strategy_signal(
 
         if not side:
             logger.warning(f"Unknown action: {action}")
-            return
+            return {"success": False, "error": f"Unknown action: {action}"}
 
         # Prevent duplicate entries if position already exists.
         # In PAPER mode the exchange always returns FLAT (no real orders placed), so we
@@ -654,7 +654,7 @@ def execute_strategy_signal(
                         f"(current_position={strategy_current_position}). "
                         f"No duplicate entry."
                     )
-                    return
+                    return {"success": False, "error": "Duplicate entry skipped (paper)"}
             else:
                 try:
                     current_positions = client.get_positions(product_id=product_id)
@@ -663,10 +663,10 @@ def execute_strategy_signal(
 
                     if active_position:
                         logger.warning(f"Skipping {action} for {symbol}: Active position already exists (Size: {active_position.get('size')}).")
-                        return
+                        return {"success": False, "error": "Duplicate entry skipped (position exists)"}
                 except Exception as e:
                     logger.error(f"Failed to check existing positions for {symbol}: {e}")
-                    return
+                    return {"success": False, "error": f"Position check failed: {e}"}
 
         if not enable_orders or is_reconciliation:
             logger.warning(f"Order placement skipped for {symbol}. Reason: {'RECONCILIATION' if is_reconciliation else 'DISABLED'}. Action: {action}")
