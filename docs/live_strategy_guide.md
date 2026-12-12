@@ -103,6 +103,11 @@ When in an active position (`current_position != 0`), exits are checked in the f
    - `pnl_exit_pct: null` (forced PnL % exit disabled so trends can run)
    - `enable_profit_milestones: false` (strategy override disables the global 50% milestone so full remaining size rides trends)
 
+6. **Failed Exit Retry ([core/runner.py](../core/runner.py)):**
+   - If an exit order fails (e.g. API timeout), the action is stored as `pending_exit_action`. On the next 10-minute cycle, if the exchange position is still open, the same exit is sent again as a **real market order** and the strategy state is updated on success.
+   - A retry that fails again is stored again, so the close is retried every cycle until it succeeds or the exchange shows the position flat.
+   - A pending full exit takes priority over a partial TP or milestone exit fired in the same cycle.
+
 ---
 
 ## 5. Lot Size (Position Size) Calculation

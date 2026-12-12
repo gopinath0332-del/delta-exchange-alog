@@ -516,6 +516,7 @@ def run_strategy_terminal(
                              strategy.trade_id            = None
                          logger.info("Warmup complete. Position reconciliation will happen in the main loop.")
 
+                     retry_signal = None  # (action, reason) of a failed exit to re-send this cycle
 
                      try:
                          # 3. CONSOLIDATED RECONCILIATION & POSITION FETCH
@@ -615,25 +616,28 @@ def run_strategy_terminal(
                          # -------------------------------------------------------
                          # PENDING EXIT RETRY
                          # If a previous cycle's EXIT order failed (e.g. API timeout)
-                         # and the exchange position is still open, re-inject the
-                         # failed action as a reconciliation exit so we retry in the
-                         # very next cycle rather than waiting up to 1h for the signal
-                         # to re-trigger naturally.
+                         # and the exchange position is still open, re-send the failed
+                         # action through the normal signal path below (a real order,
+                         # not a reconciliation journal entry) so we retry in the very
+                         # next cycle rather than waiting up to 1h for the signal to
+                         # re-trigger naturally. That path also updates the strategy
+                         # state on success and stores the action again on failure.
                          # -------------------------------------------------------
                          pending_exit_action = getattr(strategy, 'pending_exit_action', None)
                          if pending_exit_action and not recon_action and live_pos_data:
                              pending_size = float(live_pos_data.get('size', 0))
                              if pending_size != 0:
-                                 recon_action = pending_exit_action
-                                 recon_reason = (
+                                 retry_signal = (
+                                     pending_exit_action,
                                      f"[RETRY] Previous {pending_exit_action} order failed "
-                                     f"(API timeout) — retrying position close."
+                                     f"(API timeout) — retrying position close.",
                                  )
                                  logger.warning(
                                      f"[{symbol}] Retrying failed exit from previous cycle: "
                                      f"{pending_exit_action} (exchange position still open: {pending_size})"
                                  )
-                                 # Clear flag BEFORE executing to avoid infinite retry loops
+                                 # Cleared here; a failed retry stores it again, so the close is
+                                 # retried every cycle while the exchange position stays open.
                                  strategy.pending_exit_action = None
                              else:
                                  # Position already flat — original order must have landed silently
@@ -723,8 +727,10 @@ def run_strategy_terminal(
                          action, reason = strategy.check_signals(current_rsi, current_time_ms)
                          logger.info(f"Analysis: RSI={current_rsi:.2f} (Prev={prev_rsi:.2f}) | Action={action}")
 
+                     # A failed exit from the previous cycle beats anything but a fresh full exit
+                     if retry_signal and not (action or "").startswith("EXIT"):
+                         action, reason = retry_signal
 
-                     
                      if action:
                          logger.info(f"SIGNAL: {action} - {reason}")
                          

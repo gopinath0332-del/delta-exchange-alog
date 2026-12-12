@@ -7,11 +7,12 @@ I've finished reading and the unit tests pass (36 of 36). Here is the report.
 
 ## Must fix
 
-1. **The "retry failed exit" never sends the close order** (`core/runner.py:623-686`, `core/trading.py:668`, `core/trading.py:716`)
+1. **[FIXED] The "retry failed exit" never sends the close order** (`core/runner.py:623-686`, `core/trading.py:668`, `core/trading.py:716`)
    - **What this is:** If an exit order fails (say an API timeout), the runner saves `pending_exit_action` and should retry the close on the next 10-minute cycle.
    - **Problem:** The retry goes through `execute_strategy_signal(..., is_reconciliation=True)`, and that flag skips order placement. So nothing is sold. The code still writes a `[SYNC]` exit to Firestore and clears the flag. The position stays open on the exchange, but the trade journal shows it closed.
    - **Fix:** Pass `is_reconciliation=False` when the action came from `pending_exit_action`. One local bool, one argument.
    - **If we skip it:** After a timed-out exit, the position stays open until the signal fires again (up to one candle later), and the journal holds a fake exit.
+   - **Fixed differently than proposed:** only flipping the flag would close the position but leave the strategy thinking it is still LONG, so the next cycle would journal a second "External Exit". Instead the retry goes through the normal signal path: a real order (no `is_reconciliation`), `update_position_state` on success, and `pending_exit_action` stored again on failure, so the close is retried every cycle while the exchange position stays open. A pending full exit also wins over a partial or milestone exit fired in the same cycle. Test: `tests/unit/test_runner_exit_retry.py`.
 
 2. **A timed-out entry order counts as "filled" even when it never landed** (`api/rest_client.py:1008-1009`)
    - **What this is:** After a timeout, `place_order` checks the position before retrying, so it doesn't send the same order twice.
