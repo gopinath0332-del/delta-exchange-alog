@@ -43,7 +43,8 @@ def apply_heikin_ashi(df: pd.DataFrame) -> pd.DataFrame:
     Returns:
         A new DataFrame with the same index and columns as ``df`` but
         with OHLC values replaced by Heikin Ashi equivalents.
-        The original 'close' is kept in a 'raw_close' column.
+        The original 'close', 'high' and 'low' are kept in 'raw_close',
+        'raw_high' and 'raw_low'.
 
     Raises:
         ValueError: If required OHLC columns are missing.
@@ -61,6 +62,8 @@ def apply_heikin_ashi(df: pd.DataFrame) -> pd.DataFrame:
 
     # --- Step 1: Preserve original close for downstream calculations ------
     ha['raw_close'] = ha['close'].values
+    ha['raw_high'] = ha['high'].values
+    ha['raw_low'] = ha['low'].values
 
     # --- Step 2: Compute HA Close -----------------------------------------
     # HA_Close is always the average of the four standard OHLC values.

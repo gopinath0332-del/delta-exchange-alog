@@ -86,7 +86,8 @@ When in an active position (`current_position != 0`), exits are checked in the f
 
 2. **Partial Take Profit (Live Tick Price):**
    - `enable_partial_tp: true`, `partial_pct: 0.5` (`50%` of position).
-   - Fires **immediately** on live price (`current_price`, without waiting for candle close) if `not partial_exit_done`:
+   - Fires **immediately** on live price (`current_price`, without waiting for candle close) if `not partial_exit_done`.
+     `current_price` is the **raw** close of the forming candle (`raw_close`), not the smoothed Heikin Ashi close:
      - **Long:** `current_price >= tp_level` → `PARTIAL_EXIT` (closes 50% of contracts).
      - **Short:** `current_price <= tp_level` → `PARTIAL_EXIT` (closes 50% of contracts).
 
@@ -152,6 +153,6 @@ Run the portfolio backtest with:
 ```
 
 The backtester ([run_portfolio_backtest.py](../run_portfolio_backtest.py), [backtest/engine.py](../backtest/engine.py), [backtest/portfolio_engine.py](../backtest/portfolio_engine.py)) models:
-- **HA Signals + Raw OHLC Fills:** Signals run on Heikin Ashi candles, while entries, exits, MAE/MFE, and mark-to-market curves execute on actual raw OHLC prices.
+- **HA Signals + Raw OHLC Fills:** Signals run on Heikin Ashi candles, while entries, exits, MAE/MFE, and mark-to-market curves execute on actual raw OHLC prices. The partial TP triggers when the **raw** high (long) or raw low (short) reaches `tp_level`, matching the live raw-price trigger; the HA high/low is not used for it.
 - **Taker Fee + Size-Dependent Slippage:** `commission: 0.0005` (`0.05%` per side) + `slippage_base: 0.0010` (`0.10%` per side) + `0.0005` per `$2,500` notional above `$2,500`.
 - **Chronological Shared-Wallet Pool:** `SharedWalletPortfolioEngine` simulates all 10 coins together on one `$1,000` wallet, tracking locked margin across concurrent positions (`max_portfolio_margin_pct: 0.80`) and enforcing `max_margin_usd: 1000.0`.

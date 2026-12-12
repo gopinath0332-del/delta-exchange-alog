@@ -224,8 +224,8 @@ class DonchianChannelStrategy(BaseStrategy):
         ema_series = ema_src.ewm(span=self.ema_length, adjust=False).mean()
         ema_closed = ema_series.iloc[closed_idx]
         
-        # Current Price for Trailing Stop Updates (responsive)
-        current_price = df['close'].iloc[-1]
+        # Live market price of the forming candle (raw, not the smoothed HA close)
+        current_price = float(df['raw_close'].iloc[-1]) if 'raw_close' in df.columns else df['close'].iloc[-1]
         
         action = None
         reason = ""
@@ -815,10 +815,14 @@ class DonchianChannelStrategy(BaseStrategy):
                     continue
             
             # Partial TP Check (if enabled and not already done)
+            # Trigger on the raw market high/low: live fires on the raw tick price, and the
+            # HA high/low reaches further than the market ever traded.
+            tp_high = float(df['raw_high'].iloc[i]) if 'raw_high' in df.columns else high
+            tp_low = float(df['raw_low'].iloc[i]) if 'raw_low' in df.columns else low
             if self.enable_partial_tp and not self.partial_exit_done and self.tp_level is not None:
-                if self.current_position == 1 and high >= self.tp_level:
+                if self.current_position == 1 and tp_high >= self.tp_level:
                     self.update_position_state("PARTIAL_EXIT", current_time_ms, indicators, self.tp_level, f"Partial TP Hit: {self.tp_level:.4f}")
-                elif self.current_position == -1 and low <= self.tp_level:
+                elif self.current_position == -1 and tp_low <= self.tp_level:
                     self.update_position_state("PARTIAL_EXIT", current_time_ms, indicators, self.tp_level, f"Partial TP Hit: {self.tp_level:.4f}")
 
             # Profit Milestone Check (works alongside ATR partial TP)
