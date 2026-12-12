@@ -115,6 +115,35 @@ def test_execute_strategy_signal_reconciliation_journals_exchange_sl_pnl():
     assert kwargs["order_id"] == 777
 
 
+def test_execute_strategy_signal_uses_cached_product_without_fetching():
+    client = MagicMock()
+    client.get_positions.return_value = []
+    client.get_wallet_balance.return_value = {"result": []}
+    client.get_order_history.return_value = []
+    product = {"id": 123, "symbol": "TESTUSD", "contract_value": "1.0", "tick_size": "0.001"}
+
+    with patch("core.trading.journal_trade") as mock_journal, patch("core.config.get_config"):
+        res = execute_strategy_signal(
+            client=client,
+            notifier=MagicMock(),
+            symbol="TESTUSD",
+            action="EXIT_LONG",
+            price=0.96,
+            rsi=None,
+            market_price=0.96,
+            reason="Exchange flat",
+            mode="live",
+            strategy_name="donchian_channel",
+            is_reconciliation=True,
+            trade_id="TESTUSD_trade_1",
+            product=product,
+        )
+
+    assert res["success"] is True
+    client.get_products.assert_not_called()
+    assert mock_journal.call_args.kwargs["product_id"] == 123
+
+
 def test_fetch_reconciliation_exit_details_omits_start_time_and_caps_page():
     client = MagicMock()
     client.get_order_history.return_value = []

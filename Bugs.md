@@ -75,10 +75,10 @@ I've finished reading and the unit tests pass (36 of 36). Here is the report.
    - **Problem:** `"BTCUSDT"` becomes `"BTCT"`. Also, `PIUSD` becomes `PI`, so the `single_coin.PIU` key never matches. Today's live coins are all USD, and multi-coin settings override this, so nothing breaks yet.
    - **Fix:** Strip "USDT" first. Rename the `PIU` key to `PI` (or delete it).
 
-10. **Every signal downloads the whole product list** (`core/trading.py:435`)
+10. **[FIXED] Every signal downloads the whole product list** (`core/trading.py:435`)
     - **What this is:** `execute_strategy_signal` calls `get_products()` to find the product id and tick size.
     - **Problem:** The runner already fetched and cached this product at startup. This costs one extra call against the 150-requests-per-5-minutes limit on every signal.
-    - **Fix:** Pass the cached product dict in from the runner.
+    - **Fix (done):** `execute_strategy_signal` takes an optional `product=`; both runner calls (signal and reconciliation) pass the startup-cached `target_prod_init`. If the startup fetch failed (`None`), it still falls back to `get_products()`. Test: `test_execute_strategy_signal_uses_cached_product_without_fetching` in `tests/unit/test_reconciliation_pnl.py`.
 
 11. **Two one-off comparison scripts sit in the repo root** (`run_milestone_comparison.py`, 1,136 lines; `run_sl_comparison.py`, 792 lines)
     - **What this is:** Research scripts. Nothing in the repo references them, and milestones are now turned off.

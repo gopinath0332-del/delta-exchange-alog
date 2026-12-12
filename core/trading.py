@@ -410,6 +410,7 @@ def execute_strategy_signal(
     trade_id: Optional[str] = None,
     strategy_current_position: int = 0,
     entry_price: Optional[float] = None,
+    product: Optional[Dict[str, Any]] = None,
     **kwargs
 ):
     """
@@ -420,6 +421,8 @@ def execute_strategy_signal(
             1=long, -1=short). Used in paper mode as the duplicate-entry guard because
             the exchange always returns FLAT (no real orders placed in paper mode), making
             the normal exchange-based guard ineffective for paper trades.
+        product: The symbol's product dict cached by the runner at startup. When None,
+            it is fetched with get_products().
     """
     # 1. Get symbol configuration
     trade_config = get_trade_config(symbol, sizing_config=sizing_config)
@@ -431,9 +434,9 @@ def execute_strategy_signal(
     execution_price = None  # Initialize to avoid UnboundLocalError
     
     try:
-        # 1. Resolve Product ID
-        products = client.get_products()
-        product = next((p for p in products if p['symbol'] == symbol), None)
+        # 1. Resolve Product ID (reuse the runner's cached product to save an API call)
+        if product is None:
+            product = next((p for p in client.get_products() if p['symbol'] == symbol), None)
         
         if not product:
             logger.error(f"Could not find product for symbol {symbol}")

@@ -679,6 +679,7 @@ def run_strategy_terminal(
                                  stop_loss_pct=getattr(strategy, 'stop_loss_pct', None),
                                  is_reconciliation=True,
                                  trade_id=existing_trade_id,
+                                 product=target_prod_init,
                                  strategy_current_position=getattr(strategy, 'current_position', 0),
                                  entry_price=getattr(strategy, 'entry_price', None),
                                  max_price_seen=getattr(strategy, 'max_price_seen', None),
@@ -749,10 +750,11 @@ def run_strategy_terminal(
                              trade_id=existing_trade_id,
                              strategy_current_position=getattr(strategy, 'current_position', 0),
                              entry_price=getattr(strategy, 'entry_price', None),
+                             product=target_prod_init,
                              max_price_seen=getattr(strategy, 'max_price_seen', None),
                              min_price_seen=getattr(strategy, 'min_price_seen', None)
                          )
-                         
+
                          # Capture and store the trade_id (on entry)
                          if result and isinstance(result, dict) and result.get('trade_id'):
                              strategy.trade_id = result.get('trade_id')
