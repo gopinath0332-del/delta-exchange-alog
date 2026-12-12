@@ -14,11 +14,12 @@ I've finished reading and the unit tests pass (36 of 36). Here is the report.
    - **If we skip it:** After a timed-out exit, the position stays open until the signal fires again (up to one candle later), and the journal holds a fake exit.
    - **Fixed differently than proposed:** only flipping the flag would close the position but leave the strategy thinking it is still LONG, so the next cycle would journal a second "External Exit". Instead the retry goes through the normal signal path: a real order (no `is_reconciliation`), `update_position_state` on success, and `pending_exit_action` stored again on failure, so the close is retried every cycle while the exchange position stays open. A pending full exit also wins over a partial or milestone exit fired in the same cycle. Test: `tests/unit/test_runner_exit_retry.py`.
 
-2. **A timed-out entry order counts as "filled" even when it never landed** (`api/rest_client.py:1008-1009`)
+2. **[FIXED] A timed-out entry order counts as "filled" even when it never landed** (`api/rest_client.py:1008-1009`)
    - **What this is:** After a timeout, `place_order` checks the position before retrying, so it doesn't send the same order twice.
    - **Problem:** The rule `buy filled if size >= 0` only works for closing a short. For a new long from flat, size 0 passes as "filled". The call returns a fake success, the strategy marks itself LONG, and there is no position. The same goes for a sell entry.
    - **Fix:** Read the position size once before the first attempt. Count the order as filled only if the size moved in the order's direction (`(now - before) * (+1 if buy else -1) > 0`).
    - **If we skip it:** Missed entries are reported as done, and next cycle the bot journals a made-up exit.
+   - **Fix (done):** `place_order` reads the position size once before the first attempt (new `_position_size` helper) and, after a timeout, counts the order as filled only if the size moved in the order's direction. If the size cannot be read (before the order or after the timeout), it no longer retries blindly: it raises, because a retry it cannot verify could double the order. This costs one extra `get_positions` call per real order. Test: `tests/unit/test_place_order_timeout.py`.
 
 3. **Early returns look like success to the runner** (`core/trading.py:438-440`, `core/trading.py:645-666`; read at `core/runner.py:796-817`)
    - **What this is:** `execute_strategy_signal` returns `None` on its guard paths: product not found, duplicate entry, and "could not check positions".

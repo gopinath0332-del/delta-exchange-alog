@@ -936,6 +936,13 @@ class DeltaRestClient:
 
         last_exception: Optional[Exception] = None
 
+        # Position size before the order, so a timeout can tell whether the order landed.
+        try:
+            size_before: Optional[float] = self._position_size(product_id)
+        except Exception as pos_exc:
+            logger.warning(f"Could not read position before order (no timeout retry possible): {pos_exc}")
+            size_before = None
+
         for attempt in range(_ORDER_MAX_RETRIES + 1):  # +1: first attempt counts
             try:
                 response = self._make_request(
@@ -976,6 +983,11 @@ class DeltaRestClient:
                     )
                     break
 
+                if size_before is None:
+                    # Without a "before" size we cannot tell a silent fill from a lost order.
+                    logger.error(f"Order timed out and fill cannot be verified. Not retrying: {exc}")
+                    raise
+
                 delay = _ORDER_RETRY_DELAYS[min(attempt, len(_ORDER_RETRY_DELAYS) - 1)]
                 logger.warning(
                     f"Order attempt {attempt + 1}/{_ORDER_MAX_RETRIES + 1} timed out. "
@@ -992,23 +1004,15 @@ class DeltaRestClient:
                 # processed the order. Retrying blindly could create a duplicate:
                 #   e.g. two BUY orders on a -154 SHORT → position flips to LONG
                 #
-                # Rule:
-                #   BUY  closes a SHORT (negative size) → already filled if size >= 0
-                #   SELL closes a LONG  (positive size) → already filled if size <= 0
+                # Rule: the order landed if the position moved in the order's
+                # direction since before the first attempt (BUY → size went up,
+                # SELL → size went down). Works for entries from flat and exits.
                 # ------------------------------------------------------------
                 try:
-                    positions = self.get_positions(product_id=product_id)
-                    current_pos = next(
-                        (p for p in positions
-                         if str(p.get("product_id")) == str(product_id)),
-                        None,
-                    )
-                    current_size = float(current_pos.get("size", 0)) if current_pos else 0.0
+                    current_size = self._position_size(product_id)
+                    direction = 1 if side == "buy" else -1
 
-                    buy_filled  = (side == "buy"  and current_size >= 0)
-                    sell_filled = (side == "sell" and current_size <= 0)
-
-                    if buy_filled or sell_filled:
+                    if (current_size - size_before) * direction > 0:
                         logger.warning(
                             f"IDEMPOTENCY CHECK: Position size is now {current_size} after timeout — "
                             f"order appears to have landed silently on the exchange. "
@@ -1029,22 +1033,31 @@ class DeltaRestClient:
                         )
 
                     logger.info(
-                        f"IDEMPOTENCY CHECK: Position size is {current_size} — "
+                        f"IDEMPOTENCY CHECK: Position size is {current_size} (was {size_before}) — "
                         f"order does NOT appear to have landed. "
                         f"Proceeding with retry attempt {attempt + 2}/{_ORDER_MAX_RETRIES + 1}."
                     )
 
                 except Exception as pos_exc:
-                    # Position check itself failed — retry the order anyway but warn loudly
-                    logger.warning(
+                    # Cannot verify: a blind retry could double the order, so give up.
+                    logger.error(
                         f"IDEMPOTENCY CHECK failed (could not fetch position): {pos_exc}. "
-                        f"Retrying order anyway — monitor exchange manually for duplicates."
+                        f"Not retrying — check the exchange manually."
                     )
+                    raise APIError(
+                        f"Order timed out and fill could not be verified: {exc}"
+                    ) from pos_exc
 
         raise APIError(
             f"Order failed after {_ORDER_MAX_RETRIES + 1} attempts. "
             f"Last error: {last_exception}"
         )
+
+    def _position_size(self, product_id: int) -> float:
+        """Signed position size for a product (0.0 when flat)."""
+        positions = self.get_positions(product_id=product_id)
+        pos = next((p for p in positions if str(p.get("product_id")) == str(product_id)), None)
+        return float(pos.get("size", 0)) if pos else 0.0
 
     def place_bracket_order(
         self,
