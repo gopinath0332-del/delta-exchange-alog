@@ -13,7 +13,7 @@ from backtest.candle_transform import apply_heikin_ashi
 from strategies.donchian_strategy import DonchianChannelStrategy
 
 setup_logging(log_level='ERROR')
-data_root = Path(r'D:\Workspace\crypto-backtest-data\Futures')
+data_root = Path(r'../backtest-data/crypto-futures')
 
 tf_subfolders = {
     '1h': 'delta_crypto_data_1H',

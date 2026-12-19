@@ -5,7 +5,7 @@ import pandas as pd
 import concurrent.futures
 import time
 
-DATA_DIR = r"D:\Workspace\crypto-backtest-data\delta_crypto_data_2H"
+DATA_DIR = r"../backtest-data/crypto-futures/delta_crypto_data_2H"
 SETTINGS_PATH = r"D:\Workspace\delta-exchange-alog\config\settings.yaml"
 
 # Global state to track how many files are done per scenario

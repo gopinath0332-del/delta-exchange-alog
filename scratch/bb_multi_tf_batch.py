@@ -5,7 +5,7 @@ import yaml
 from tqdm import tqdm
 
 # Constants
-BASE_DATA_DIR = r"D:\Workspace\crypto-backtest-data"
+BASE_DATA_DIR = r"../backtest-data/crypto-futures"
 TIMEFRAMES = ["1H", "2H", "4H"]
 PYTHON_EXE = r"venv\Scripts\python.exe"
 BATCH_SCRIPT = r"scratch\bb_backtest_batch.py"

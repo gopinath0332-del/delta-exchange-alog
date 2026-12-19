@@ -6,7 +6,7 @@ import yaml
 from tqdm import tqdm
 
 # Configuration
-DATA_DIR = r"D:\Workspace\crypto-backtest-data"
+DATA_DIR = r"../backtest-data/crypto-futures"
 SETTINGS_PATH = r"d:\Workspace\delta-exchange-alog\config\settings.yaml"
 PYTHON_EXE = "python" # Assumes venv is active
 

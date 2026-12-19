@@ -33,7 +33,7 @@ I've finished reading and the unit tests pass (36 of 36). Here is the report.
    - **Problem:** `current_price = df['close'].iloc[-1]` reads the HA close of the candle still forming. A spike that touches the target can still leave the HA close below it, so no partial exit fires.
    - **Correction:** The audit also said the backtest overstates results because it triggers on the HA high. That was wrong: the HA high only rises above the raw high after a drop, so for a long 6×ATR in profit both triggers fired on the same bars (194 partial exits either way). The backtest was right; only live was off.
    - **Fix (done):** Live uses `raw_close` of the forming candle. `apply_heikin_ashi` keeps `raw_high`/`raw_low`, and the backtest partial trigger uses them, so live and backtest use the same rule. Test: `tests/unit/test_donchian_partial_tp.py`.
-   - **Backtest check** (10 live coins, `scratch/backtest_data`, last year: 2h from 12 Jan 2026, 1h from 27 Jun 2026, to 11 Dec 2026; shared $1,000 wallet):
+   - **Backtest check** (10 live coins, `../backtest-data/crypto-futures-snapshot-2026-12-11`, last year: 2h from 12 Jan 2026, 1h from 27 Jun 2026, to 11 Dec 2026; shared $1,000 wallet):
 
      | | Backtest before = after fix | Old live rule (simulated) |
      |---|---|---|

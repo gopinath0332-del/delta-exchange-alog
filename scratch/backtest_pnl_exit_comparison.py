@@ -57,10 +57,10 @@ SYMBOLS = [
 
 # Timeframe → data folder mapping
 TF_TO_FOLDER = {
-    "1h": r"D:\Workspace\crypto-backtest-data\delta_crypto_data_1H",
-    "2h": r"D:\Workspace\crypto-backtest-data\delta_crypto_data_2H",
-    "4h": r"D:\Workspace\crypto-backtest-data\delta_crypto_data_4H",
-    "6h": r"D:\Workspace\crypto-backtest-data\delta_crypto_data_6h",
+    "1h": r"../backtest-data/crypto-futures/delta_crypto_data_1H",
+    "2h": r"../backtest-data/crypto-futures/delta_crypto_data_2H",
+    "4h": r"../backtest-data/crypto-futures/delta_crypto_data_4H",
+    "6h": r"../backtest-data/crypto-futures/delta_crypto_data_6h",
 }
 
 PNL_EXIT_THRESHOLD = 99.0  # Exit when margin PnL% >= this value

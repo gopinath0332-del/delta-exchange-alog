@@ -180,7 +180,7 @@ def run_slippage_sweep(batches: list[dict], capital: float) -> None:
 
 def main():
     parser = argparse.ArgumentParser(description="Walk-Forward & Slippage Stress Tests")
-    parser.add_argument("--data-folder", type=str, default=os.environ.get("BACKTEST_DATA_ROOT", r"D:\Workspace\crypto-backtest-data"))
+    parser.add_argument("--data-folder", type=str, default=os.environ.get("BACKTEST_DATA_ROOT", str(Path(__file__).resolve().parent.parent / "backtest-data" / "crypto-futures")))
     parser.add_argument("--capital", type=float, default=1000.0)
     args = parser.parse_args()
 

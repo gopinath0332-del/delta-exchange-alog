@@ -2,11 +2,11 @@
 """
 Fetch current-year (2026) 1h, 2h, and 4h historical candles for all live
 perpetual futures on Delta Exchange and save them to:
-    D:\Workspace\crypto-backtest-data\Futures\delta_crypto_data_{1H,2H,4H}\{SYMBOL}_{tf}.csv
+    ../backtest-data/crypto-futures/delta_crypto_data_{1H,2H,4H}/{SYMBOL}_{tf}.csv
 
 Usage:
     python scripts/fetch_futures_data.py
-    python scripts/fetch_futures_data.py --out-dir "D:/Workspace/crypto-backtest-data/Futures" --year 2026
+    python scripts/fetch_futures_data.py --out-dir "../backtest-data/crypto-futures" --year 2026
 """
 
 import argparse
@@ -94,7 +94,7 @@ def main():
     parser.add_argument(
         "--out-dir",
         type=str,
-        default=r"D:\Workspace\crypto-backtest-data\Futures",
+        default=r"../backtest-data/crypto-futures",
         help="Destination root folder",
     )
     parser.add_argument(

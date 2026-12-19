@@ -13,7 +13,7 @@ Part 2 — Optimization grid search over:
   full_exit  : [None, 50, 75, 100, 150]
 
 Usage:
-    python run_milestone_comparison.py --data-folder D:/Workspace/crypto-backtest-data/Futures
+    python run_milestone_comparison.py --data-folder ../backtest-data/crypto-futures
     python run_milestone_comparison.py  # uses default data folder
     python run_milestone_comparison.py --skip-optimization  # only run A vs B comparison
 """
@@ -916,9 +916,7 @@ def main():
     )
     parser.add_argument(
         "--data-folder", type=str,
-        default=os.path.join(
-            os.environ.get("BACKTEST_DATA_ROOT", r"D:\Workspace\crypto-backtest-data"), "Futures"
-        ),
+        default=os.environ.get("BACKTEST_DATA_ROOT", str(Path(__file__).resolve().parent.parent / "backtest-data" / "crypto-futures")),
         help="Root folder containing delta_crypto_data_XH subdirectories",
     )
     parser.add_argument(

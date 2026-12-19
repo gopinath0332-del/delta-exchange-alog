@@ -24,7 +24,7 @@ res_to_sub = {
     '6h': 'delta_crypto_data_6H',
 }
 
-base_futures = Path(r'D:\Workspace\crypto-backtest-data\Futures')
+base_futures = Path(r'../backtest-data/crypto-futures')
 local_dir = Path(r'd:\Workspace\delta-exchange-alog\data\historical')
 
 # 2026-01-01 is 1767225600.

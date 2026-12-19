@@ -10,7 +10,7 @@ from backtest.candle_transform import apply_heikin_ashi
 from strategies.donchian_strategy import DonchianChannelStrategy
 from backtest.metrics import calculate_metrics
 
-data_root = Path(r'D:\Workspace\crypto-backtest-data\Futures')
+data_root = Path(r'../backtest-data/crypto-futures')
 
 configs = [
     ('NVDAXUSD', '4h'),

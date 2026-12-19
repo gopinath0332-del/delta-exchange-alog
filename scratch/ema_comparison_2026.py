@@ -15,7 +15,7 @@ from backtest.metrics import calculate_metrics
 # Silence logger to keep output fast and clean
 logging.disable(logging.CRITICAL)
 
-data_root = Path(r'D:\Workspace\crypto-backtest-data\Futures')
+data_root = Path(r'../backtest-data/crypto-futures')
 
 portfolio_coins = [
     # ── 1h ──────────────────────────────────────────────────────

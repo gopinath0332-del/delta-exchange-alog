@@ -5,7 +5,7 @@ import pandas as pd
 import concurrent.futures
 from tqdm import tqdm
 
-DATA_DIR = r"D:\Workspace\crypto-backtest-data\delta_crypto_data_1H"
+DATA_DIR = r"../backtest-data/crypto-futures/delta_crypto_data_1H"
 # We'll use the relative path for the python executable since we're in the project root
 PYTHON_EXE = r"venv\Scripts\python.exe"
 

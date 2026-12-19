@@ -7,7 +7,7 @@ from pathlib import Path
 import time
 import sys
 
-DATA_DIR = r"D:\Workspace\crypto-backtest-data\delta_crypto_data_1H"
+DATA_DIR = r"../backtest-data/crypto-futures/delta_crypto_data_1H"
 SETTINGS_PATH = r"D:\Workspace\delta-exchange-alog\config\settings.yaml"
 
 def modify_settings(pct):

@@ -71,8 +71,8 @@ all-strategies service is **ID 20**.
 ### Historical backtest data
 
 CSV files (`<SYMBOL>_<tf>.csv`) live outside the repo. Backtest scripts resolve the data root as:
-`--data-folder` argument → `BACKTEST_DATA_ROOT` env var → `D:\Workspace\crypto-backtest-data`
-(Windows default). On macOS, set `BACKTEST_DATA_ROOT` or pass `--data-folder`. If the data is absent,
+`--data-folder` argument → `BACKTEST_DATA_ROOT` env var → `../backtest-data/crypto-futures`
+(shared folder next to the repo, with `delta_crypto_data_1H/` and so on directly inside). If the data is absent,
 say so rather than fabricating backtest results.
 
 ---
@@ -172,3 +172,7 @@ Other docs in `docs/` and `TODO.md` are historical design notes and may be out o
 - `config/settings.yaml` is back to its intended values; no stray files in the repo root (use
   `scratch/` or the system temp dir for throwaway scripts).
 - Leave committing and pushing to the human.
+
+## Shared backtest data (mandatory)
+
+Market data for backtests is shared by all projects in `../backtest-data/`, next to this repo. Read `../backtest-data/README.md` before downloading or looking for price history. Save new downloads there with meaningful folder names and add a README row. Keep results, state and keys in this project, and never point a live bot at that folder.

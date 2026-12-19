@@ -320,7 +320,7 @@ def simulate_shared_wallet(
 
 
 def main():
-    data_root = r"D:\Workspace\crypto-backtest-data"
+    data_root = r"../backtest-data/crypto-futures"
     print("Collecting raw strategy signals across 10 portfolio coins...")
     _, segments = collect_raw_trades(data_root)
     print(f"Collected {len(segments)} trade segments.\n")

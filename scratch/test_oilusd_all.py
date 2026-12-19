@@ -35,11 +35,11 @@ logger = get_logger("oilusd_test")
 ROOT = Path(__file__).resolve().parent.parent
 
 def load_data(symbol: str, tf: str, candle_type: str = "heikin_ashi", days_filter: int = None):
-    # Try data/historical/{tf} first, then D:/Workspace/crypto-backtest-data/Futures
+    # Try data/historical/{tf} first, then ../backtest-data/crypto-futures
     p = ROOT / "data" / "historical" / tf / f"{symbol}_{tf}.csv"
     if not p.exists():
         tf_u = tf.upper()
-        p = Path(f"D:/Workspace/crypto-backtest-data/Futures/delta_crypto_data_{tf_u}/{symbol}_{tf}.csv")
+        p = Path(f"../backtest-data/crypto-futures/delta_crypto_data_{tf_u}/{symbol}_{tf}.csv")
     if not p.exists():
         return None
     

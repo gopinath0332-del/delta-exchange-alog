@@ -8,7 +8,7 @@ from tqdm import tqdm
 from pathlib import Path
 
 # Configuration
-ROOT_DATA_DIR = Path(r"D:\Workspace\crypto-backtest-data")
+ROOT_DATA_DIR = Path(r"../backtest-data/crypto-futures")
 TIME_FRAMES = ["1H", "2H", "4H"]
 SETTINGS_PATH = Path(r"d:\Workspace\delta-exchange-alog\config\settings.yaml")
 PYTHON_EXE = "python"

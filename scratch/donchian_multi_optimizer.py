@@ -9,7 +9,7 @@ from itertools import product
 from pathlib import Path
 
 # Configuration
-DATA_DIR = Path(r"D:\Workspace\crypto-backtest-data")
+DATA_DIR = Path(r"../backtest-data/crypto-futures")
 SETTINGS_PATH = Path(r"d:\Workspace\delta-exchange-alog\config\settings.yaml")
 PYTHON_EXE = "python"
 

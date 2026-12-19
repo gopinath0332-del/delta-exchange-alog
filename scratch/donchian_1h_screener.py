@@ -35,7 +35,7 @@ logger = get_logger(__name__)
 # ---------------------------------------------------------------------------
 # Config
 # ---------------------------------------------------------------------------
-DATA_FOLDER = r"D:\Workspace\crypto-backtest-data\delta_crypto_data_1H"
+DATA_FOLDER = r"../backtest-data/crypto-futures/delta_crypto_data_1H"
 TIMEFRAME   = "1h"
 LEVERAGE    = 5
 MIN_TRADES  = 8

@@ -24,7 +24,7 @@ if hasattr(time, 'tzset'):
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-DATA_FOLDER  = Path(r"D:\Workspace\crypto-backtest-data\delta_crypto_data_1H")
+DATA_FOLDER  = Path(r"../backtest-data/crypto-futures/delta_crypto_data_1H")
 TIMEFRAME    = "1h"
 CANDLE_TYPE  = "heikin_ashi"
 

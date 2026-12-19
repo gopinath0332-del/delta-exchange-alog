@@ -278,7 +278,7 @@ class RetracePartialDonchianStrategy(DonchianChannelStrategy):
         self._suppress_persistence = previous_suppression
 
 
-def load_portfolio_data(data_root: str = "scratch/backtest_data") -> List[Dict[str, Any]]:
+def load_portfolio_data(data_root: str = "../backtest-data/crypto-futures-snapshot-2026-12-11") -> List[Dict[str, Any]]:
     cfg = get_config()
     portfolio = load_portfolio_from_settings(cfg, "donchian_channel")
     now_ts = int(time.time())

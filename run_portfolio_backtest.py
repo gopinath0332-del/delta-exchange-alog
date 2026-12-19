@@ -6,7 +6,7 @@ Runs backtests for all coins defined in multi_coin.donchian_channel
 in settings.yaml and generates individual + combined portfolio reports.
 
 Usage:
-    python run_portfolio_backtest.py --data-folder D:/Workspace/crypto-backtest-data
+    python run_portfolio_backtest.py --data-folder ../backtest-data/crypto-futures
     python run_portfolio_backtest.py  # uses default data folder from config
 """
 
@@ -1636,7 +1636,7 @@ def main():
         logger.error(f"No symbols found under multi_coin.{STRATEGY_NAME}.symbols in settings.yaml. Exiting.")
         sys.exit(1)
 
-    data_root = args.data_folder or os.environ.get("BACKTEST_DATA_ROOT", r"D:\Workspace\crypto-backtest-data")
+    data_root = args.data_folder or os.environ.get("BACKTEST_DATA_ROOT", str(Path(__file__).resolve().parent.parent / "backtest-data" / "crypto-futures"))
 
     total_capital = args.capital
     # LIVE-ACCURATE: every coin sizes against the FULL wallet, not a split.

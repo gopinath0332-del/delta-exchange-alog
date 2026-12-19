@@ -48,9 +48,9 @@ def main():
         csv1 = p1 / f"{symbol}_{res}.csv"
         out_df.to_csv(csv1, index=False)
         
-        # Save to D:/Workspace/crypto-backtest-data/Futures
+        # Save to ../backtest-data/crypto-futures
         tf_upper = res.upper()
-        p2 = Path(f'D:/Workspace/crypto-backtest-data/Futures/delta_crypto_data_{tf_upper}')
+        p2 = Path(f'../backtest-data/crypto-futures/delta_crypto_data_{tf_upper}')
         if p2.exists():
             csv2 = p2 / f"{symbol}_{res}.csv"
             out_df.to_csv(csv2, index=False)

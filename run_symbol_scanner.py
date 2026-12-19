@@ -38,7 +38,7 @@ from strategies.donchian_strategy import DonchianChannelStrategy
 
 # ─────────────────────────────────────────────────────────────
 STRATEGY_NAME   = "donchian_channel"
-DATA_ROOT       = os.environ.get("BACKTEST_DATA_ROOT", r"D:\Workspace\crypto-backtest-data")
+DATA_ROOT       = os.environ.get("BACKTEST_DATA_ROOT", str(Path(__file__).resolve().parent.parent / "backtest-data" / "crypto-futures"))
 WALLET          = 1000.0       # shared portfolio wallet ($)
 LEVERAGE        = 5
 CANDLE_TYPE     = "heikin_ashi"

@@ -8,7 +8,7 @@ from tqdm import tqdm
 from itertools import product
 
 # Configuration
-DATA_DIR = r"D:\Workspace\crypto-backtest-data\delta_crypto_data_1H"
+DATA_DIR = r"../backtest-data/crypto-futures/delta_crypto_data_1H"
 SETTINGS_PATH = r"d:\Workspace\delta-exchange-alog\config\settings.yaml"
 PYTHON_EXE = r"venv\Scripts\python.exe"
 

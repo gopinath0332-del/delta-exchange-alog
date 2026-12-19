@@ -5,7 +5,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).parent.parent))
 from backtest.data_loader import DataLoader
 
-data_root = Path(r'D:\Workspace\crypto-backtest-data\Futures')
+data_root = Path(r'../backtest-data/crypto-futures')
 
 coins = [
     ('PIPPINUSD', '1h'), ('BANKUSD', '1h'), ('SKYAIUSD', '1h'), ('RIVERUSD', '1h'), ('BEATUSD', '1h'), ('SNDKBUSD', '1h'),

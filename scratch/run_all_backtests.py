@@ -5,7 +5,7 @@ from pathlib import Path
 
 # Paths
 WORKSPACE = r"d:\Workspace\delta-exchange-alog"
-DATA_BASE = r"D:\Workspace\crypto-backtest-data"
+DATA_BASE = r"../backtest-data/crypto-futures"
 FINAL_REPORTS = os.path.join(WORKSPACE, "reports_all")
 
 if not os.path.exists(FINAL_REPORTS):

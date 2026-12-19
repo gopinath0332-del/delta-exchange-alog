@@ -7,7 +7,7 @@ trailing stop logic and once with candle-close trailing stop logic — then
 generates a side-by-side comparison HTML dashboard.
 
 Usage:
-    python run_sl_comparison.py --data-folder D:/Workspace/crypto-backtest-data
+    python run_sl_comparison.py --data-folder ../backtest-data/crypto-futures
     python run_sl_comparison.py  # uses default data folder
 """
 
@@ -696,7 +696,7 @@ def main():
         except Exception as e:
             logger.warning(f"Could not fetch metadata ({e}). Using hardcoded defaults.")
 
-    data_root = args.data_folder or os.environ.get("BACKTEST_DATA_ROOT", r"D:\Workspace\crypto-backtest-data")
+    data_root = args.data_folder or os.environ.get("BACKTEST_DATA_ROOT", str(Path(__file__).resolve().parent.parent / "backtest-data" / "crypto-futures"))
     total_capital = args.capital
     per_coin_capital = total_capital  # shared wallet reference
 
