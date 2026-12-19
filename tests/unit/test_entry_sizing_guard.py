@@ -46,11 +46,15 @@ def test_entry_skipped_without_equity(wallet):
 
 def test_entry_placed_when_equity_present():
     client = MagicMock()
-    client.get_wallet_balance.return_value = {"result": [{"asset_symbol": "USD", "balance": "1000"}]}
+    client.get_wallet_balance.return_value = {"result": [{
+        "asset_symbol": "USD", "balance": "1000", "available_balance": "700"}]}
     client.place_order.return_value = {"id": 1, "avg_fill_price": "1.0"}
 
     with patch("core.trading.time.sleep"):
-        res, _, _ = enter(client)
+        res, notifier, _ = enter(client)
 
     assert res["success"] is True
     client.place_order.assert_called_once()
+    alert = notifier.send_trade_alert.call_args.kwargs
+    assert "Equity=$1000.00" in alert["justification"]  # sizing uses the whole wallet
+    assert alert["remaining_margin"] == 700.0  # "Remaining Wallet" shows only free funds

@@ -903,10 +903,9 @@ def execute_strategy_signal(
                 else:
                     logger.info(f"Found balance object: {balance_obj}")
 
-                # Use 'balance' (Total Equity) instead of 'available_balance' for "cash value"
-                # as requested by the user to match the exchange dashboard.
-                remaining_margin = float(balance_obj.get('balance', 0.0))
-                logger.info(f"Fetched total wallet balance (equity) for {collateral_currency}: {remaining_margin}")
+                # 'available_balance' is what is free to trade; 'balance' is the whole wallet.
+                remaining_margin = float(balance_obj.get('available_balance', 0.0))
+                logger.info(f"Fetched available wallet balance for {collateral_currency}: {remaining_margin}")
 
             except Exception as e:
                 logger.error(f"Failed to fetch wallet details: {e}", exc_info=True)
