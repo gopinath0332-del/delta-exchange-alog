@@ -6,6 +6,7 @@ Models all portfolio symbols against one shared wallet with:
 - Available free-margin enforcement (max_portfolio_margin_pct)
 - Hard per-trade margin cap (max_margin_usd)
 - Size-dependent slippage & per-symbol taker commission
+- Historical funding on open positions and a position-size limit vs. bar dollar volume
 """
 
 from datetime import datetime
@@ -17,6 +18,7 @@ from core.config import get_config
 from core.logger import get_logger
 from core.trading import calculate_position_size, get_contract_value, get_product_metadata
 from backtest.engine import apply_slippage, calculate_slippage_rate
+from backtest.market_costs import cap_contracts_by_volume
 
 logger = get_logger(__name__)
 
@@ -71,7 +73,8 @@ class SharedWalletPortfolioEngine:
 
         Args:
             coin_trade_batches: List of dicts with keys:
-                symbol, timeframe, leverage, enable_partial_tp, stop_loss_pct, raw_trades
+                symbol, timeframe, leverage, enable_partial_tp, stop_loss_pct, raw_trades and,
+                optionally, market_costs (backtest.market_costs.MarketCosts).
         """
         risk_pct = getattr(self.rm_config, "risk_pct_per_trade", 0.015)
         frac_cap = getattr(self.rm_config, "fractional_margin_cap", 0.07)
@@ -83,6 +86,8 @@ class SharedWalletPortfolioEngine:
         slip_base = getattr(self.bt_config, "slippage_base", 0.0)
         slip_thresh = getattr(self.bt_config, "slippage_impact_threshold_usd", 2500.0)
         slip_impact = getattr(self.bt_config, "slippage_impact_rate", 0.0)
+        funding_enabled = getattr(self.bt_config, "funding_enabled", False)
+        participation = getattr(self.bt_config, "volume_participation_max", None)
 
         segments: List[Dict[str, Any]] = []
         comm_rates: Dict[str, float] = {}
@@ -114,6 +119,8 @@ class SharedWalletPortfolioEngine:
                     "leverage": batch["leverage"],
                     "enable_partial_tp": batch["enable_partial_tp"],
                     "stop_loss_pct": batch["stop_loss_pct"],
+                    "market_costs": batch.get("market_costs"),
+                    "entry_time": t["entry_time"],
                     "trade_key": (sym, t["_backtest_id"]),
                     "type": t["type"],
                     "status": t.get("status", "CLOSED"),
@@ -149,6 +156,9 @@ class SharedWalletPortfolioEngine:
         total_entries = 0
         skipped_entries = 0
         capped_entries = 0
+        volume_capped_entries = 0
+        volume_skipped_entries = 0
+        total_funding = 0.0
         closed_records: List[Dict[str, Any]] = []
 
         for dt, _, ev_type, tkey, data in events:
@@ -197,6 +207,18 @@ class SharedWalletPortfolioEngine:
                     )
                 else:
                     size = 2 if enable_ptp else 1
+
+                mc = data["market_costs"]
+                if mc is not None:
+                    capped = cap_contracts_by_volume(
+                        size, price, cv, mc.max_notional(data["entry_time"], participation), enable_ptp
+                    )
+                    if capped <= 0:
+                        volume_skipped_entries += 1  # too thin for the minimum size
+                        continue
+                    if capped < size:
+                        volume_capped_entries += 1
+                    size = capped
 
                 actual_margin = (size * price * cv) / lev
                 if max_margin_usd is not None and actual_margin >= max_margin_usd * 0.99:
@@ -266,7 +288,13 @@ class SharedWalletPortfolioEngine:
                 # No loss cap: a stop that gaps or slips fills worse than the stop, as live does.
                 c_rate = comm_rates[sym]
                 comm_cost = (eff_entry * pos_size * cv * c_rate) + (eff_exit * pos_size * cv * c_rate)
-                net_pnl = pnl - comm_cost
+                funding = 0.0
+                if funding_enabled and data["market_costs"] is not None:
+                    funding = data["market_costs"].funding_cost(
+                        data["type"], entry_notional, data["dt_entry"], data["dt_exit"]
+                    )
+                total_funding += funding
+                net_pnl = pnl - comm_cost - funding
                 wallet += net_pnl
 
                 if wallet > peak_wallet:
@@ -318,6 +346,9 @@ class SharedWalletPortfolioEngine:
             "total_entries": total_entries,
             "skipped_entries": skipped_entries,
             "capped_entries": capped_entries,
+            "volume_capped_entries": volume_capped_entries,
+            "volume_skipped_entries": volume_skipped_entries,
+            "total_funding": total_funding,
             "win_rate": win_rate,
             "profit_factor": pf,
             "max_trade_margin_seen": max_trade_margin_seen,

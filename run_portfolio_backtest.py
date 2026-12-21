@@ -33,6 +33,7 @@ from backtest.engine import BacktestEngine
 from backtest.metrics import calculate_metrics
 from backtest.reporter import Reporter
 from backtest.candle_transform import apply_heikin_ashi
+from backtest.market_costs import MarketCosts
 
 
 # ─── Portfolio definition ────────────────────────────────────────────────────
@@ -150,6 +151,14 @@ def run_single_coin(
     engine = BacktestEngine(strategy, symbol, timeframe, STRATEGY_NAME, leverage=leverage)
     engine.initial_capital = per_coin_capital
     engine.equity = per_coin_capital
+    from core.trading import get_contract_value
+    market_costs = MarketCosts.build(
+        symbol, raw_df, data_root, get_contract_value(symbol),
+        lookback_bars=getattr(cfg.backtesting, "volume_lookback_bars", 20),
+    )
+    if engine.funding_enabled and not market_costs.has_funding:
+        logger.warning(f"[{symbol}] No funding history in {data_root}; funding not charged")
+    engine.market_costs = market_costs
 
     trades, equity_df = engine.run(df, raw_df=raw_df if internal_candle == "heikin_ashi" else None)
 
@@ -178,6 +187,7 @@ def run_single_coin(
         "enable_partial_tp": getattr(strategy, "enable_partial_tp", False),
         "stop_loss_pct": engine.stop_loss_pct,
         "raw_trades": getattr(strategy, "trades", []),
+        "market_costs": market_costs,
     }
 
     # Per-coin HTML report
@@ -1742,6 +1752,9 @@ def main():
               f"Skipped (Margin Full): {sw_res['skipped_entries']}  |  "
               f"Max Trade Margin: ${sw_res['max_trade_margin_seen']:,.2f}  |  "
               f"Max Locked Margin: ${sw_res['max_locked_margin']:,.2f}")
+        print(f"  Funding paid: ${sw_res['total_funding']:+.2f}  |  "
+              f"Volume-capped entries: {sw_res['volume_capped_entries']}  |  "
+              f"Skipped (too thin): {sw_res['volume_skipped_entries']}")
         print("=" * 120)
     print()
 

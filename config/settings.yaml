@@ -22,6 +22,9 @@ backtesting:
   slippage_base: 0.0010 # 0.10% base spread/slippage per side
   slippage_impact_threshold_usd: 2500.0 # Notional USD above which market impact scales up
   slippage_impact_rate: 0.0005 # +0.05% per $2,500 notional above threshold
+  funding_enabled: true # Charge historical funding (../backtest-data/crypto-futures/delta_funding_1H)
+  volume_participation_max: 0.05 # Position notional <= 5% of avg bar $ volume; smaller trades skipped
+  volume_lookback_bars: 20 # Bars averaged for that $ volume
   order_size_pct: 1.0 # Use 100% of flat initial capital per trade
   use_compounding: true # If true, use % of current equity instead of initial capital
   #Setting use_compounding: false gives a conservative 232% return on PIPPINUSD that uses $1000 flat per trade. Setting use_compounding: true gives a dynamic 579% return on PIPPINUSD that mimics TradingView exponentially compounding your profits for position sizing.

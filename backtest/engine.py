@@ -5,6 +5,7 @@ from typing import List, Dict, Any, Optional, Tuple
 
 from core.logger import get_logger
 from core.config import get_config
+from backtest.market_costs import cap_contracts_by_volume
 
 logger = get_logger(__name__)
 
@@ -111,6 +112,11 @@ class BacktestEngine:
         
         self.processed_trades = []
         self.equity_curve = []
+        # Funding + volume inputs (backtest.market_costs.MarketCosts); None = not modelled
+        self.market_costs = None
+        self.funding_enabled = getattr(self.bt_config, "funding_enabled", False)
+        self.volume_participation_max = getattr(self.bt_config, "volume_participation_max", None)
+        self.volume_capped_trades = 0
         
     def _parse_time(self, time_str: str) -> Optional[datetime]:
         if not time_str or not isinstance(time_str, str):
@@ -309,6 +315,18 @@ class BacktestEngine:
                 base_capital = self.equity if self.use_compounding else self.initial_capital
                 trade_capital = base_capital * self.order_size_pct
                 total_initial_size = (trade_capital * self.leverage) / (entry_price * contract_val)
+
+            if self.market_costs is not None:
+                max_notional = self.market_costs.max_notional(trade.get('entry_time', ''), self.volume_participation_max)
+                capped = cap_contracts_by_volume(
+                    total_initial_size, entry_price, contract_val, max_notional,
+                    getattr(self.strategy, 'enable_partial_tp', False),
+                )
+                if capped < total_initial_size and trade_key not in remaining_pct_map:
+                    self.volume_capped_trades += 1
+                if capped <= 0:
+                    continue  # market too thin for even the minimum size: live would not fill it
+                total_initial_size = capped
             
             if 'exit_pct' in trade:
                 exit_pct_of_remaining = float(trade['exit_pct'])
@@ -340,13 +358,17 @@ class BacktestEngine:
             # No loss cap: a stop that gaps or slips fills worse than the stop, as live does.
             comm_cost = (eff_entry * position_size * contract_val * self.commission) + (eff_exit * position_size * contract_val * self.commission)
             
-            net_pnl = pnl - comm_cost
+            dt_entry = self._parse_time(trade.get('entry_time', ''))
+            dt_exit = self._parse_time(trade.get('exit_time', ''))
+            funding = 0.0
+            if self.funding_enabled and self.market_costs is not None and dt_entry and dt_exit:
+                funding = self.market_costs.funding_cost(trade['type'], entry_notional, dt_entry, dt_exit)
+
+            net_pnl = pnl - comm_cost - funding
             self.equity += net_pnl
             
             duration_str = "N/A"
             bars_held = 0
-            dt_entry = self._parse_time(trade.get('entry_time', ''))
-            dt_exit = self._parse_time(trade.get('exit_time', ''))
             if dt_entry and dt_exit:
                 diff = dt_exit - dt_entry
                 duration_str = str(diff)
@@ -392,6 +414,7 @@ class BacktestEngine:
                 'Entry Price': entry_price,
                 'Exit Price': exit_price,
                 'Fee': round(comm_cost, 4),
+                'Funding': round(funding, 4),
                 'Profit/Loss': round(net_pnl, 4),
                 'Return %': round(return_pct, 2),
                 'Duration': duration_str,

@@ -136,6 +136,8 @@ Other docs in `docs/` and `TODO.md` are historical design notes and may be out o
      `BacktestEngine.run(df, raw_df=raw_df)`.
    - **Fees & slippage:** `commission: 0.0005` + `slippage_base: 0.0010` + size-dependent impact
      (`slippage_impact_rate: 0.0005` per `$2,500` notional above `slippage_impact_threshold_usd: 2500`).
+   - **Funding & liquidity:** backtests charge historical funding (`funding_enabled`) and cap notional
+     at `volume_participation_max` of average bar dollar volume (`backtest/market_costs.py`).
    - **Shared wallet:** judge results by `SharedWalletPortfolioEngine` output, not isolated per-coin
      compounding.
 

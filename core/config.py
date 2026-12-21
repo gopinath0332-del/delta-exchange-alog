@@ -24,6 +24,9 @@ class BacktestingConfig(BaseModel):
     slippage_base: float = Field(default=0.001, ge=0)  # 0.10% base slippage per side
     slippage_impact_threshold_usd: float = Field(default=2500.0, ge=0)
     slippage_impact_rate: float = Field(default=0.0005, ge=0)  # +0.05% per threshold above
+    funding_enabled: bool = Field(default=True)  # charge historical funding on open positions
+    volume_participation_max: Optional[float] = Field(default=0.05, gt=0, le=1)  # max notional vs avg bar $ volume
+    volume_lookback_bars: int = Field(default=20, ge=1)  # bars averaged for that $ volume
     data_folder: str = Field(default="data")
 
 
