@@ -521,6 +521,7 @@ class DonchianChannelStrategy(BaseStrategy):
                 if "Trailing" in reason: self.active_trade["status"] = "TRAIL STOP"
                 elif "Breakdown" in reason: self.active_trade["status"] = "CHANNEL EXIT"
                 elif "PnL Exit" in reason: self.active_trade["status"] = "PNL EXIT"
+                elif "Fixed SL" in reason: self.active_trade["status"] = "FIXED SL"
 
                 self.active_trade["points"] = price - self.active_trade["entry_price"]
                 self.trades.append(self.active_trade)
@@ -544,6 +545,7 @@ class DonchianChannelStrategy(BaseStrategy):
                 if "Trailing" in reason: self.active_trade["status"] = "TRAIL STOP"
                 elif "Breakout" in reason: self.active_trade["status"] = "CHANNEL EXIT"
                 elif "PnL Exit" in reason: self.active_trade["status"] = "PNL EXIT"
+                elif "Fixed SL" in reason: self.active_trade["status"] = "FIXED SL"
 
                 self.active_trade["points"] = self.active_trade["entry_price"] - price
                 self.trades.append(self.active_trade)
@@ -757,6 +759,9 @@ class DonchianChannelStrategy(BaseStrategy):
             raw_close = float(df['raw_close'].iloc[i]) if 'raw_close' in df.columns else close
             high = df['high'].iloc[i]
             low = df['low'].iloc[i]
+            raw_open = float(df['raw_open'].iloc[i]) if 'raw_open' in df.columns else df['open'].iloc[i]
+            raw_high = float(df['raw_high'].iloc[i]) if 'raw_high' in df.columns else high
+            raw_low = float(df['raw_low'].iloc[i]) if 'raw_low' in df.columns else low
             upper = upper_channel.iloc[i]
             lower = lower_channel.iloc[i]
             atr = atr_series.iloc[i]
@@ -791,15 +796,18 @@ class DonchianChannelStrategy(BaseStrategy):
                         self.last_long_duration_bars = i - self.long_entry_bar
                     continue
 
-            # Fixed Stop Loss Hit (Intra-candle)
+            # Fixed Stop Loss Hit (Intra-candle). The exchange stop triggers on the raw market
+            # price; a candle that opens beyond the stop fills at the open, not at the stop.
             if self.initial_sl_price is not None:
-                if self.current_position == 1 and low <= self.initial_sl_price:
-                    self.update_position_state("EXIT_LONG", current_time_ms, indicators, self.initial_sl_price, "Fixed SL Hit")
+                if self.current_position == 1 and raw_low <= self.initial_sl_price:
+                    fill = min(raw_open, self.initial_sl_price)
+                    self.update_position_state("EXIT_LONG", current_time_ms, indicators, fill, "Fixed SL Hit")
                     if self.long_entry_bar is not None:
                          self.last_long_duration_bars = i - self.long_entry_bar
                     continue
-                elif self.current_position == -1 and high >= self.initial_sl_price:
-                    self.update_position_state("EXIT_SHORT", current_time_ms, indicators, self.initial_sl_price, "Fixed SL Hit")
+                elif self.current_position == -1 and raw_high >= self.initial_sl_price:
+                    fill = max(raw_open, self.initial_sl_price)
+                    self.update_position_state("EXIT_SHORT", current_time_ms, indicators, fill, "Fixed SL Hit")
                     continue
 
             # Trailing Stop Hit (Candle-Close: matches live behavior)
@@ -817,8 +825,7 @@ class DonchianChannelStrategy(BaseStrategy):
             # Partial TP Check (if enabled and not already done)
             # Trigger on the raw market high/low: live fires on the raw tick price, and the
             # HA high/low reaches further than the market ever traded.
-            tp_high = float(df['raw_high'].iloc[i]) if 'raw_high' in df.columns else high
-            tp_low = float(df['raw_low'].iloc[i]) if 'raw_low' in df.columns else low
+            tp_high, tp_low = raw_high, raw_low
             if self.enable_partial_tp and not self.partial_exit_done and self.tp_level is not None:
                 if self.current_position == 1 and tp_high >= self.tp_level:
                     self.update_position_state("PARTIAL_EXIT", current_time_ms, indicators, self.tp_level, f"Partial TP Hit: {self.tp_level:.4f}")
@@ -852,10 +859,9 @@ class DonchianChannelStrategy(BaseStrategy):
             if self.current_position == 0:
                 # Long: Breakout AND close > EMA
                 if self.allow_long and close >= upper_prev and close > ema:
-                    self.update_position_state("ENTRY_LONG", current_time_ms, indicators, close, "Breakout + EMA")
-                    self.entry_price = close
-                    self.tp_level = close + (atr * self.atr_mult_tp)
-                    self.trailing_stop_level = close - (atr * self.atr_mult_trail)
+                    # Signal on HA close, fill at the raw market close (as live does), so the
+                    # stop, TP and trail are measured from the real fill price.
+                    self.update_position_state("ENTRY_LONG", current_time_ms, indicators, raw_close, "Breakout + EMA")
                     self.long_entry_bar = i
                     self.partial_exit_done = False
                     self.reset_milestones()
@@ -864,10 +870,7 @@ class DonchianChannelStrategy(BaseStrategy):
                 elif self.allow_short and close <= lower_prev and close < ema:
                     # Check Duration
                     if self.min_long_days == 0 or (self.last_long_duration_bars >= self.min_long_bars):
-                        self.update_position_state("ENTRY_SHORT", current_time_ms, indicators, close, "Breakdown + EMA")
-                        self.entry_price = close
-                        self.tp_level = close - (atr * self.atr_mult_tp)
-                        self.trailing_stop_level = close + (atr * self.atr_mult_trail)
+                        self.update_position_state("ENTRY_SHORT", current_time_ms, indicators, raw_close, "Breakdown + EMA")
                         self.partial_exit_done = False
                         self.reset_milestones()
             

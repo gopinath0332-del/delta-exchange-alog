@@ -69,7 +69,7 @@ def map_ha_trades_to_raw_ohlc(
         if x_key in raw_lookup and t.get("exit_price") and t["exit_price"] != "-":
             _, r_high, r_low, r_close = raw_lookup[x_key]
             status = str(t.get("status", "")).upper()
-            if status in ("PARTIAL", "EXCHANGE SL") or "MILESTONE" in status or "FIXED SL" in str(t.get("reason", "")).upper():
+            if status in ("PARTIAL", "EXCHANGE SL", "FIXED SL") or "MILESTONE" in status or "FIXED SL" in str(t.get("reason", "")).upper():
                 trig = float(t["exit_price"])
                 t["exit_price"] = min(max(trig, r_low), r_high)
             else:
@@ -337,15 +337,7 @@ class BacktestEngine:
             else:
                 pnl = (eff_entry - eff_exit) * position_size * contract_val
                 
-            if self.stop_loss_pct is not None:
-                segment_margin = (position_size * eff_entry * contract_val) / self.leverage
-                max_loss = segment_margin * self.stop_loss_pct
-                if pnl < -max_loss:
-                    pnl = -max_loss
-                    price_diff = max_loss / (position_size * contract_val)
-                    eff_exit = (eff_entry - price_diff) if trade['type'] == 'LONG' else (eff_entry + price_diff)
-                    trade['status'] = 'EXCHANGE SL'
-                
+            # No loss cap: a stop that gaps or slips fills worse than the stop, as live does.
             comm_cost = (eff_entry * position_size * contract_val * self.commission) + (eff_exit * position_size * contract_val * self.commission)
             
             net_pnl = pnl - comm_cost

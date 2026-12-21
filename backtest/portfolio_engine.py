@@ -263,14 +263,7 @@ class SharedWalletPortfolioEngine:
                 else:
                     pnl = (eff_entry - eff_exit) * pos_size * cv
 
-                if data["stop_loss_pct"] is not None:
-                    seg_margin = (pos_size * eff_entry * cv) / lev
-                    max_loss = seg_margin * data["stop_loss_pct"]
-                    if pnl < -max_loss:
-                        pnl = -max_loss
-                        price_diff = max_loss / (pos_size * cv)
-                        eff_exit = (eff_entry - price_diff) if data["type"] == "LONG" else (eff_entry + price_diff)
-
+                # No loss cap: a stop that gaps or slips fills worse than the stop, as live does.
                 c_rate = comm_rates[sym]
                 comm_cost = (eff_entry * pos_size * cv * c_rate) + (eff_exit * pos_size * cv * c_rate)
                 net_pnl = pnl - comm_cost
