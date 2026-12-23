@@ -258,14 +258,6 @@ multi_coin:
         atr_margin_multiplier: 2.0
         target_margin: 100
         log_file: logs/evaa_2h.log
-      - symbol: ZECUSD
-        timeframe: 2h
-        candle_type: heikin-ashi
-        leverage: 5
-        position_sizing_type: "atr"
-        atr_margin_multiplier: 2.0
-        target_margin: 100
-        log_file: logs/zec.log
       - symbol: PIUSD
         timeframe: 2h
         candle_type: heikin-ashi

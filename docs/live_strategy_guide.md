@@ -25,7 +25,6 @@ This document describes the active live trading strategy, entry/exit rules, posi
 | `BEATUSD` | `1h` | Heikin Ashi | `5x` |
 | `HUSD` | `2h` | Heikin Ashi | `5x` |
 | `EVAAUSD` | `2h` | Heikin Ashi | `5x` |
-| `ZECUSD` | `2h` | Heikin Ashi | `5x` |
 | `PIUSD` | `2h` | Heikin Ashi | `5x` |
 | `WLDUSD` | `2h` | Heikin Ashi | `5x` |
 | `KITEUSD` | `2h` | Heikin Ashi | `5x` |
@@ -165,4 +164,4 @@ The backtester ([run_portfolio_backtest.py](../run_portfolio_backtest.py), [back
 - **Taker Fee + Size-Dependent Slippage:** `commission: 0.0005` (`0.05%` per side) + `slippage_base: 0.0010` (`0.10%` per side) + `0.0005` per `$2,500` notional above `$2,500`.
 - **Funding:** with `funding_enabled: true`, every open position accrues Delta's historical hourly funding (`FUNDING:<SYMBOL>`, saved in `../backtest-data/crypto-futures/delta_funding_1H/`): one eighth of the quoted 8-hour rate per hour on the entry notional; longs pay a positive rate, shorts receive it. Coins with no funding file log a warning and pay none.
 - **Liquidity Limit:** `volume_participation_max: 0.05` caps each entry's notional at `5%` of the coin's average dollar volume per bar over the last `volume_lookback_bars: 20` bars (volume x close x contract value), keeping even contracts for partial TP; an entry that would be under the minimum size is skipped. Live sizing does **not** have this limit yet.
-- **Chronological Shared-Wallet Pool:** `SharedWalletPortfolioEngine` simulates all 10 coins together on one `$1,000` wallet, tracking locked margin across concurrent positions (`max_portfolio_margin_pct: 0.80`) and enforcing `max_margin_usd: 1000.0`.
+- **Chronological Shared-Wallet Pool:** `SharedWalletPortfolioEngine` simulates all portfolio coins together on one `$1,000` wallet, tracking locked margin across concurrent positions (`max_portfolio_margin_pct: 0.80`) and enforcing `max_margin_usd: 1000.0`.
