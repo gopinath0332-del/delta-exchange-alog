@@ -23,12 +23,15 @@ This document describes the active live trading strategy, entry/exit rules, posi
 | `SKYAIUSD` | `1h` | Heikin Ashi | `5x` |
 | `RIVERUSD` | `1h` | Heikin Ashi | `5x` |
 | `BEATUSD` | `1h` | Heikin Ashi | `5x` |
+| `SOXLBUSD` | `1h` | Heikin Ashi | `5x` |
 | `HUSD` | `2h` | Heikin Ashi | `5x` |
 | `EVAAUSD` | `2h` | Heikin Ashi | `5x` |
 | `PIUSD` | `2h` | Heikin Ashi | `5x` |
 | `WLDUSD` | `2h` | Heikin Ashi | `5x` |
 | `KITEUSD` | `2h` | Heikin Ashi | `5x` |
 | `AIOTUSD` | `2h` | Heikin Ashi | `5x` |
+
+`SOXLBUSD` (3x semiconductor fund token) is a trial added on 2026-12-25, sized like the other coins.
 
 ---
 
