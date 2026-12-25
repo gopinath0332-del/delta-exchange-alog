@@ -165,3 +165,23 @@ The backtester ([run_portfolio_backtest.py](../run_portfolio_backtest.py), [back
 - **Funding:** with `funding_enabled: true`, every open position accrues Delta's historical hourly funding (`FUNDING:<SYMBOL>`, saved in `../backtest-data/crypto-futures/delta_funding_1H/`): one eighth of the quoted 8-hour rate per hour on the entry notional; longs pay a positive rate, shorts receive it. Coins with no funding file log a warning and pay none.
 - **Liquidity Limit:** `volume_participation_max: 0.05` caps each entry's notional at `5%` of the coin's average dollar volume per bar over the last `volume_lookback_bars: 20` bars (volume x close x contract value), keeping even contracts for partial TP; an entry that would be under the minimum size is skipped. Live sizing does **not** have this limit yet.
 - **Chronological Shared-Wallet Pool:** `SharedWalletPortfolioEngine` simulates all portfolio coins together on one `$1,000` wallet, tracking locked margin across concurrent positions (`max_portfolio_margin_pct: 0.80`) and enforcing `max_margin_usd: 1000.0`.
+
+---
+
+## 7. Other Strategies: Double-Dip RSI (Not Live)
+
+Not in `multi_coin`, so the live portfolio does not run it. Code: [strategies/double_dip_rsi.py](../strategies/double_dip_rsi.py); parameters: `strategies.double_dip_rsi` in [settings.yaml](../config/settings.yaml). **Tested 18 Dec 2025 – 18 Dec 2026 and it loses money**, with every entry rule and filter setting, on BTC, ETH and a basket of 40 liquid coins: [scratch/double_dip_rsi_rule_comparison.md](../scratch/double_dip_rsi_rule_comparison.md). On all 250 coins it also loses on 1h, 2h and 4h; daily candles made a small profit on liquid coins, only from shorts in a falling market: [scratch/double_dip_rsi_all_coins.md](../scratch/double_dip_rsi_all_coins.md). Do not run it live.
+
+| | Long | Short |
+| :--- | :--- | :--- |
+| Entry (closed candle) | RSI(14) crosses above 70 | RSI(14) crosses below 30 |
+| RSI exit (closed candle) | RSI < 40 | RSI > 35 |
+| Partial exit (50%) | entry + 4 × ATR | entry − 4 × ATR |
+| Trailing stop | 3 × ATR below close | 3 × ATR above close |
+| Exchange stop (`stop_loss_pct: 0.25`) | fill × (1 − 0.25 / leverage) | fill × (1 + 0.25 / leverage) |
+
+- **Entry is a crossing (`entry_on_cross: true`):** the previous closed candle must be on the other side of the level. `false` enters whenever RSI is beyond it.
+- **Wait after an exit:** no new entry until a candle has closed after the exit, so a stopped-out trade is not re-opened on the same signal.
+- **Short filter (off, `require_prev_long_min_duration: false`):** when on, shorts are blocked if the last long lasted under 2 days (`min_days_long`).
+- **Profit milestone:** it inherits the global `enable_profit_milestones: true` (50% exit at +50% margin PnL) in live, paper mode and the backtest.
+- **Paper mode:** the exchange stop is not simulated, as no real order exists.

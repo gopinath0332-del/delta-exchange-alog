@@ -45,7 +45,7 @@ def map_ha_trades_to_raw_ohlc(
     Remap Heikin Ashi signal fill prices onto actual raw OHLC market prices.
     - Entry price -> raw candle close at entry_time (when signal bar closes).
     - Candle-close exits (TRAIL STOP, CHANNEL EXIT, PNL EXIT, CLOSED) -> raw candle close at exit_time.
-    - Intra-bar target/stop exits (PARTIAL, MILESTONE*, Fixed SL) -> trigger price clamped to raw [low, high].
+    - Intra-bar target/stop exits (PARTIAL, MILESTONE*, Fixed SL, TRAIL SL) -> trigger price clamped to raw [low, high].
     """
     if raw_df is None or raw_df.empty or not raw_trades:
         return raw_trades
@@ -70,7 +70,7 @@ def map_ha_trades_to_raw_ohlc(
         if x_key in raw_lookup and t.get("exit_price") and t["exit_price"] != "-":
             _, r_high, r_low, r_close = raw_lookup[x_key]
             status = str(t.get("status", "")).upper()
-            if status in ("PARTIAL", "EXCHANGE SL", "FIXED SL") or "MILESTONE" in status or "FIXED SL" in str(t.get("reason", "")).upper():
+            if status in ("PARTIAL", "EXCHANGE SL", "FIXED SL", "TRAIL SL") or "MILESTONE" in status or "FIXED SL" in str(t.get("reason", "")).upper():
                 trig = float(t["exit_price"])
                 t["exit_price"] = min(max(trig, r_low), r_high)
             else:

@@ -172,6 +172,7 @@ def run_backtest_for_file(
     # The raw 'close' is preserved inside the returned DataFrame as
     # 'raw_close' so that downstream price calculations remain correct.
     # -----------------------------------------------------------------
+    raw_df = df.copy()
     if candle_type == "heikin_ashi":
         logger.info(f"{symbol} | Applying Heikin Ashi transform to {len(df)} bars")
         df = apply_heikin_ashi(df)
@@ -188,7 +189,7 @@ def run_backtest_for_file(
     strategy.leverage = trade_cfg['leverage']
     
     engine = BacktestEngine(strategy, symbol, timeframe, strategy_name, leverage=trade_cfg['leverage'])
-    trades, equity_df = engine.run(df)
+    trades, equity_df = engine.run(df, raw_df=raw_df if candle_type == "heikin_ashi" else None)
     
     metrics = calculate_metrics(
         strategy_name=f"{strategy_name} ({symbol})",

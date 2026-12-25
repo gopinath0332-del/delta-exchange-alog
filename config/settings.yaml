@@ -80,17 +80,19 @@ strategies:
 
   double_dip_rsi:
     rsi_period: 14
-    long_entry_level: 50.0
+    long_entry_level: 70.0
     long_exit_level: 40.0
-    short_entry_level: 35.0
+    short_entry_level: 30.0
     short_exit_level: 35.0
-    require_prev_long_min_duration: true
+    entry_on_cross: true # Enter only when RSI crosses 70/30; false = whenever RSI is beyond them
+    require_prev_long_min_duration: false # Short filter off; tested on and off, both lose (scratch/double_dip_rsi_rule_comparison.md)
     min_days_long: 2
     atr_length: 14
     atr_mult_tp: 4.0
     trail_atr_mult: 3.0
     enable_partial_tp: true # Enable partial TP by default (maintains current behavior)
     partial_pct: 0.5
+    stop_loss_pct: 0.25 # Exchange stop at 25% of margin (5% price move at 5x); starting value, not tuned
 
   rsi_50_ema:
     ema_length: 50

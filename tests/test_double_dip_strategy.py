@@ -16,9 +16,9 @@ class TestDoubleDipRSIStrategy:
         strategy = DoubleDipRSIStrategy()
         current_time = 1000
         
-        # Test Entry Long: RSI > 50 and Flat
+        # Test Entry Long: RSI > 70 and Flat
         strategy.current_position = 0
-        action, reason = strategy.check_signals(55.0, current_time)
+        action, reason = strategy.check_signals(75.0, current_time)
         assert action == "ENTRY_LONG"
         
         # Update state
@@ -29,7 +29,7 @@ class TestDoubleDipRSIStrategy:
         strategy = DoubleDipRSIStrategy()
         current_time = 1000
         
-        # Simulate a short signal (RSI < 35) but prevent it due to no prior long duration check?
+        # Simulate a short signal (RSI < 30) but prevent it due to no prior long duration check?
         # Default strategy logic: allowed if last_long_duration == 0 (initial)
         
         # Manually set a short duration for last long (e.g., 1 hour) which matches min_days_long=2 requirement?
@@ -39,7 +39,7 @@ class TestDoubleDipRSIStrategy:
         strategy.current_position = 0
         
         # Trigger Short Signal
-        action, reason = strategy.check_signals(30.0, current_time)
+        action, reason = strategy.check_signals(25.0, current_time)
         assert action is None # Should be blocked (conservative default)
         
     def test_short_entry_signal_allowed(self):
@@ -50,7 +50,7 @@ class TestDoubleDipRSIStrategy:
         strategy.last_long_duration = 3 * 24 * 3600 * 1000 
         strategy.current_position = 0
         
-        action, reason = strategy.check_signals(30.0, current_time)
+        action, reason = strategy.check_signals(25.0, current_time)
         assert action == "ENTRY_SHORT"
 
 if __name__ == "__main__":
