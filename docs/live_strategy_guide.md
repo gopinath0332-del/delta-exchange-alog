@@ -23,12 +23,15 @@ This document describes the active live trading strategy, entry/exit rules, posi
 | `SKYAIUSD` | `1h` | Heikin Ashi | `5x` |
 | `RIVERUSD` | `1h` | Heikin Ashi | `5x` |
 | `BEATUSD` | `1h` | Heikin Ashi | `5x` |
+| `SOXLBUSD` (half size) | `1h` | Heikin Ashi | `5x` |
 | `HUSD` | `2h` | Heikin Ashi | `5x` |
 | `EVAAUSD` | `2h` | Heikin Ashi | `5x` |
 | `PIUSD` | `2h` | Heikin Ashi | `5x` |
 | `WLDUSD` | `2h` | Heikin Ashi | `5x` |
 | `KITEUSD` | `2h` | Heikin Ashi | `5x` |
 | `AIOTUSD` | `2h` | Heikin Ashi | `5x` |
+
+`SOXLBUSD` (3x semiconductor fund token) is a trial added on 2026-12-25. Its entry in `settings.yaml` sets `risk_pct: 0.0075` and `fractional_margin_cap: 0.035`, half the global values; live orders use them. `run_portfolio_backtest.py` ignores per-coin sizes and tests it at full size.
 
 ---
 
