@@ -1,0 +1,39 @@
+# Momentum rotation backtest (research only; the live bot never reads this file).
+# Run: venv/bin/python run_momentum_rotation.py
+start: null # null = first day from which the universe always held min_universe coins for 7 days
+end: "2026-12-26" # Frozen so results can be repeated; hours before this UTC date are used
+universe: "crypto" # "crypto", or "all" to add tokenised stocks, funds, metals and oil
+
+# Signal
+lookback_hours: [4, 8, 12, 16, 24]
+rebalance_hours: 24
+ranking_hour_utc: 0
+positions: 5
+exit_rank: 10 # A holding is sold when it ranks below this
+
+# Money
+initial_capital: 1000.0
+allocation: "available_cash" # Free cash / vacant slots; or "equity_share" = equity / positions
+max_allocation_pct: 30.0 # Largest margin per coin, % of equity at entry
+leverage: 1.0
+maintenance_margin_pct: 0.5
+round_contracts: true # Whole contracts only, as on the exchange
+
+# Costs; the slippage and volume numbers match backtesting: in settings.yaml
+fee_rate: 0.0005 # Taker fee per side
+gst_on_fees: 0.18 # Tax added to fees in India
+slippage_base: 0.0010
+slippage_impact_threshold_usd: 2500.0
+slippage_impact_rate: 0.0005
+funding_enabled: true
+
+# Which coins can be traded, judged on the hours before the ranking
+min_dollar_volume_24h: 50000.0 # Same floor as scratch/relative_strength_test.py
+min_traded_hours_24h: 18
+max_stale_hours: 2
+min_universe: 20
+volume_participation_max: 0.05 # Position <= 5% of average hourly $ volume (last 24 h); null = no limit
+
+# Fills: the open of the first hour that has trades, at or after the ranking
+fill_delay_hours: 0 # Extra wait, for the stress test
+max_fill_delay_hours: 6 # An entry not filled by then is dropped; its cash waits for the next ranking

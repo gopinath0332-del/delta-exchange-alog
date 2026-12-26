@@ -33,6 +33,8 @@ This document describes the active live trading strategy, entry/exit rules, posi
 
 `SOXLBUSD` (3x semiconductor fund token) is a trial added on 2026-12-25, sized like the other coins.
 
+`strategies/momentum_rotation.py` and `run_momentum_rotation.py` are **research only**: the backtest of 2026-12-26 lost 99.8%, and the live bot cannot start it.
+
 ---
 
 ## 2. Indicators & Signal Basis
