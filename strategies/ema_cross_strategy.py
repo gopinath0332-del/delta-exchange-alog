@@ -328,6 +328,7 @@ class EMACrossStrategy(BaseStrategy):
         def format_time(ts_ms):
             return datetime.datetime.fromtimestamp(ts_ms / 1000).strftime('%d-%m-%y %H:%M')
         
+        formatted_time = format_time(time.time() * 1000)
         expected_pos = 0
         if size > 0:
             expected_pos = 1

@@ -695,6 +695,10 @@ def execute_strategy_signal(
                 logger.info(f"Set leverage to {leverage}x for {symbol}")
             except Exception as e:
                 logger.error(f"Failed to set leverage: {e}")
+                if stop_loss_price is None and stop_loss_pct is None:
+                    # Without a stop, the leverage decides where the position is liquidated.
+                    notifier.send_error(f"Entry Skipped: {symbol}", f"{action} not placed: could not set {leverage}x leverage ({e})")
+                    return {"success": False, "error": f"Set leverage failed: {e}"}
                 # Continue anyway, might already be set
         
         # 5. Resolve trade_id before placing order

@@ -168,6 +168,11 @@ def run_strategy_terminal(
         strategy = EMACrossStrategy(symbol=symbol)
         strategy.timeframe = timeframe
         logger.info(f"Initialized EMACrossStrategy for {symbol}")
+    elif strategy_name.lower() in ["ema-trend", "ema_trend"]:
+        from strategies.ema_trend_strategy import EMATrendStrategy
+        strategy = EMATrendStrategy(symbol=symbol)
+        strategy.timeframe = timeframe
+        logger.info(f"Initialized EMATrendStrategy for {symbol}")
     elif strategy_name.lower() in ["bb-breakout", "bb_breakout", "bbbreakout"]:
         from strategies.bb_breakout_strategy import BBBreakoutStrategy
         strategy = BBBreakoutStrategy(symbol=symbol)
@@ -920,10 +925,12 @@ def run_strategy_terminal(
                          dashboard_lines.append(f"   Last Closed ({getattr(strategy, 'last_closed_time_str', '-')})")
                          dashboard_lines.append(f"     Upper:    ${strategy.last_closed_upper:.{p_decimals}f}")
                          dashboard_lines.append(f"     Lower:    ${strategy.last_closed_lower:.{p_decimals}f}")
-                elif strategy_name.lower() in ["ema-cross", "ema_cross", "emacross"]: # EMA Cross Strategy
+                elif strategy_name.lower() in ["ema-cross", "ema_cross", "emacross", "ema-trend", "ema_trend"]: # EMA Cross Strategy
                     dashboard_lines.append(f"   Price:      ${closes.iloc[-1]:,.{p_decimals}f}")
                     dashboard_lines.append(f"   Fast EMA ({getattr(strategy, 'fast_ema_length', 10)}): ${strategy.last_fast_ema:.{p_decimals}f}")
                     dashboard_lines.append(f"   Slow EMA ({getattr(strategy, 'slow_ema_length', 20)}): ${strategy.last_slow_ema:.{p_decimals}f}")
+                    if getattr(strategy, 'last_trend_ema', None):
+                        dashboard_lines.append(f"   Trend EMA ({strategy.trend_ema_length}): ${strategy.last_trend_ema:.{p_decimals}f}")
                     trend = "BULLISH" if strategy.last_fast_ema > strategy.last_slow_ema else "BEARISH"
                     dashboard_lines.append(f"   Trend:      {trend}")
                     if hasattr(strategy, 'last_closed_fast_ema'):
