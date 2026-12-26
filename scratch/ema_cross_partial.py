@@ -7,7 +7,7 @@ RULE     Sell 50% once, when the real price reaches entry + 6 x ATR (exponential
          EMA cross. The target fills at its price, or at a better open, and pays full fee and slippage (a market order live).
          Entries and exits do not change, because the signals never look at the position.
 MAIN     6 x ATR on VVVUSD 4h. Information only: 3, 4, 8, 10 x ATR, and 1h and 2h.
-REST     $1,000 a trade, 1x, 0.15% a side, hourly funding, as ema_cross_test.py. Live size uses today's wallet, 7% margin
+REST     $1,000 a trade, 1x, 0.15% a side, hourly funding, as ema_cross_test.py. Live size uses a $1,000 wallet, 7% margin
          cap, 2x and an even number of contracts.
 
 Run from the repo root:  venv/bin/python scratch/ema_cross_partial.py
@@ -17,7 +17,7 @@ import ema_cross_ha as ha
 import numpy as np
 import pandas as pd
 
-base, WALLET, CAP = ha.base, 3639.49, 0.07 * 2
+base, WALLET, CAP = ha.base, 1000, 0.07 * 2
 
 
 def true_range(c):

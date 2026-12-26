@@ -302,5 +302,5 @@ Sell 50% at entry + 6 x ATR (exponential, 16), hold the rest to the EMA cross. $
 | 1h total | +$3,267 | +$2,187 | +$2,333 | +$2,461 | +$2,553 |
 
 4h, 6 x ATR: target hit on 7 of 15 trades, better on 4 and worse on 3; win rate 47% against 40%; largest fall $509 against $581;
-t 1.32 against 1.34; worst trade the same, -20.8%. At today's live size: +$1,060 against +$1,858. A separate recount on hourly
+t 1.32 against 1.34; worst trade the same, -20.8%. At live size on a $1,000 wallet: +$299 against +$511. A separate recount on hourly
 prices gave +$2,674. About 469 variants tried on this data.
