@@ -87,6 +87,7 @@ say so rather than fabricating backtest results.
 | Live runner | [core/runner.py](core/runner.py) | Multi/single-coin polling loop, reconciliation, order execution, strategy selection |
 | Strategy base | [strategies/base_strategy.py](strategies/base_strategy.py) | State persistence, milestones, MAE/MFE, `calculate_indicators` / `check_signals` / `run_backtest` contract |
 | Active strategy | [strategies/donchian_strategy.py](strategies/donchian_strategy.py) | Live `donchian_channel` (HA candles, 20/9 channels, 100-EMA, raw-close ATR trail, partial TP) |
+| Second strategy | [strategies/ema_trend_strategy.py](strategies/ema_trend_strategy.py) | Live `ema_trend` on `VVVUSD` 4h only (long-only EMA 50/100 cross above EMA 200, no stop, 2x) |
 | Exchange API | [api/rest_client.py](api/rest_client.py), [api/rate_limiter.py](api/rate_limiter.py) | `DeltaRestClient` wrapper; built-in rate limiting |
 | Trade journal | [core/firestore_client.py](core/firestore_client.py), [core/persistence.py](core/persistence.py) | Firestore journaling, local state in `data/state/` |
 | Notifications | [notifications/](notifications/) | Discord / email alerts |
@@ -125,6 +126,10 @@ Other docs in `docs/` and `TODO.md` are historical design notes and may be out o
      trend trades are not cut early (the global `risk_management.enable_profit_milestones: true` is
      overridden per strategy).
    - `trail_stop_on_raw_close: true`; `historical_days: 90` (needed for Heikin Ashi `Open` convergence).
+   - **Second live strategy (`ema_trend`, `VVVUSD` 4h, since 2026-12-26):** no stop-loss, partial TP or
+     milestone, by the user's decision. Keep `leverage: 2`: without a stop, 5x would have been liquidated in
+     4 to 6 of 15 backtest trades. An entry is skipped if the leverage cannot be set. Never put a coin in two
+     strategies: Delta keeps one net position per coin.
 3. **Adding a coin:** add it under `single_coin` **and** `multi_coin.donchian_channel.symbols` (if it
    joins the live portfolio) in `config/settings.yaml`, then update the portfolio list in
    `docs/live_strategy_guide.md`.

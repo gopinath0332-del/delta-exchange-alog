@@ -11,7 +11,7 @@ This document describes the active live trading strategy, entry/exit rules, posi
 - **Strategy:** `donchian_channel` ([donchian_strategy.py](../strategies/donchian_strategy.py))
 - **Mode:** `live` (`trade_mode: "Both"` — Long & Short)
 - **Candle Type:** Heikin Ashi (`90` days historical warmup so iterative HA Open converges)
-- **Leverage:** `5x` across all portfolio coins
+- **Leverage:** `5x` across all Donchian coins
 - **Settlement Asset:** `USD`
 - **Order Kill Switch:** `ENABLE_ORDER_PLACEMENT` in `config/.env` (must be `true` to place live orders)
 - **Launch Command:** `python run_terminal.py --multi-coin donchian_channel --non-interactive`
@@ -34,6 +34,25 @@ This document describes the active live trading strategy, entry/exit rules, posi
 `SOXLBUSD` (3x semiconductor fund token) is a trial added on 2026-12-25, sized like the other coins.
 
 `strategies/momentum_rotation.py` and `run_momentum_rotation.py` are **research only**: in the backtests of 2026-12-26 the long version lost 99.8% and the four short versions 78% to 96%, and the live bot cannot start it.
+
+---
+
+### Second Strategy: EMA Trend on `VVVUSD` (since 2026-12-26)
+
+`ema_trend` ([ema_trend_strategy.py](../strategies/ema_trend_strategy.py)) trades **only `VVVUSD`**, long only, in `live` mode. Sections 2 to 4 below do not apply to it.
+
+| Item | Rule |
+| :--- | :--- |
+| Candles | Standard (not Heikin Ashi) `4h`, `180` days of history so EMA 200 is settled |
+| Entry | EMA `50` crosses above EMA `100` and that candle closes above EMA `200`. A cross below EMA 200 is skipped, with no late entry. A failed order is tried again until the next candle closes |
+| Exit | A candle closes with EMA 50 below EMA 100, also when the cross itself was missed while the bot was down |
+| Stop-loss, partial TP, milestones | **None**, by the user's decision |
+| Leverage | `2x`. Do not raise it: without a stop the exchange liquidates the position instead. In the backtest 4 to 6 of 15 trades would have been liquidated at 5x, none at 2x or 3x (deepest dip 23%) |
+| Size | Same formula as section 5 (1.5% of the wallet over 2 x ATR), no even rounding. Margin cap `7%` of the wallet, by the user's decision = a position of at most `14%` at 2x (Donchian coins: `7%` at 5x = `35%`). `max_margin_usd: 1000` still applies, which is `$2,000` of position at 2x |
+| Risk | With no stop, 1.5% is not the most a trade can lose. Worst backtest trade: about 2.7% of the wallet. A liquidation loses the whole margin: up to `7%` of the wallet. If the bot is down, nothing on the exchange closes the position before that |
+| Start | The master service (strategy ID `20`) starts it together with Donchian. ID `14` runs Donchian only |
+
+If the 2x leverage cannot be set on Delta, the entry is skipped with a Discord alert. `VVVUSD` must not be added to another strategy: Delta keeps one net position per coin. Backtest evidence: [ema_cross_results.md](../scratch/ema_cross_results.md).
 
 ---
 
