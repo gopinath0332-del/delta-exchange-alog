@@ -59,7 +59,11 @@ class SharedWalletPortfolioEngine:
         initial_wallet: float = 1000.0,
         sizing_method: str = "fractional",
         fixed_target_margin: float = 100.0,
+        entry_gate: Optional[Any] = None,
     ):
+        # entry_gate (research only): allows(segment, wallet) -> bool before each entry,
+        # on_close(segment, net_pnl, wallet) after each exit. None = every entry is allowed.
+        self.entry_gate = entry_gate
         self.initial_wallet = initial_wallet
         self.sizing_method = sizing_method
         self.fixed_target_margin = fixed_target_margin
@@ -155,6 +159,7 @@ class SharedWalletPortfolioEngine:
         active_positions: Dict[Any, Dict[str, Any]] = {}
         total_entries = 0
         skipped_entries = 0
+        gated_entries = 0
         capped_entries = 0
         volume_capped_entries = 0
         volume_skipped_entries = 0
@@ -164,6 +169,9 @@ class SharedWalletPortfolioEngine:
         for dt, _, ev_type, tkey, data in events:
             if ev_type == "ENTRY":
                 total_entries += 1
+                if self.entry_gate is not None and not self.entry_gate.allows(data, wallet):
+                    gated_entries += 1
+                    continue
                 sym = data["symbol"]
                 cv = get_contract_value(sym)
                 lev = data["leverage"]
@@ -296,6 +304,8 @@ class SharedWalletPortfolioEngine:
                 total_funding += funding
                 net_pnl = pnl - comm_cost - funding
                 wallet += net_pnl
+                if self.entry_gate is not None:
+                    self.entry_gate.on_close(data, net_pnl, wallet)
 
                 if wallet > peak_wallet:
                     peak_wallet = wallet
@@ -345,6 +355,7 @@ class SharedWalletPortfolioEngine:
             "total_exits": len(df_res),
             "total_entries": total_entries,
             "skipped_entries": skipped_entries,
+            "gated_entries": gated_entries,
             "capped_entries": capped_entries,
             "volume_capped_entries": volume_capped_entries,
             "volume_skipped_entries": volume_skipped_entries,
