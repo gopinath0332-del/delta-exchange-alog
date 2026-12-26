@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>12h volume-change slot: trades and picks</title>
+<style>
+:root{color-scheme:light dark;--line:light-dark(#d9dde3,#363b44);--head:light-dark(#f1f3f6,#23272e);--bg:light-dark(#fff,#181b20);--up:light-dark(#0a7a3d,#4cc98a);--down:light-dark(#b3261e,#ff8a80);--dim:light-dark(#5b6470,#a0a8b4)}
+body{font:14px/1.45 system-ui,sans-serif;margin:0;padding:20px;background:var(--bg)}
+h1{font-size:20px;margin:0 0 6px}p{margin:4px 0;max-width:85ch;color:var(--dim)}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0;align-items:center}
+button,input,select{font:inherit;padding:6px 11px;border:1px solid var(--line);border-radius:6px;background:var(--head);color:inherit}
+.bar button[aria-pressed=true]{outline:2px solid light-dark(#2459c4,#7aa5ff);font-weight:600}
+.wrap{overflow:auto;max-height:75vh;border:1px solid var(--line);border-radius:6px}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{padding:6px 10px;border-bottom:1px solid var(--line);white-space:nowrap;text-align:left}
+th{position:sticky;top:0;background:var(--head)}th button{all:unset;cursor:pointer;font-weight:600}
+th button:focus-visible{outline:2px solid}
+.n{text-align:right}.up{color:var(--up)}.down{color:var(--down)}
+</style></head><body>
+<h1>12h volume-change slot: which coin, at what time</h1>
+<p>Delta, 1 July 2024 to 25 December 2026, unchanged Donchian rules. The slot takes the coin whose last 12 hours of volume rose most against the 12 hours before, among the 60 most traded.</p>
+<p>Times are when the candle <b>opens</b>. Entries, TRAIL STOP and CHANNEL EXIT fill when that candle <b>closes</b>; FIXED SL and half exits fill inside it. Signals use Heikin Ashi candles, prices are real market prices.</p>
+<p>Money: every trade is sized as live on a fixed $3,800 wallet (1.5% risk, at most 7% margin, 5% volume limit), at 5x. Invested is the margin put up. P&amp;L is after fees, slippage and funding; profits are not reinvested.</p>
+<div class="bar" id="tabs"></div>
+<div class="bar"><input id="q" type="search" placeholder="Coin, e.g. HANA" aria-label="Coin"><input id="day" type="date" aria-label="Date">
+<select id="zone" aria-label="Time zone"><option value="ist">IST</option><option value="utc">UTC</option></select><span id="count" role="status"></span></div>
+<div class="wrap" tabindex="0"><table><thead id="h"></thead><tbody id="b"></tbody></table></div>
+<script>
+const DATA=/*DATA*/null;
+const $=id=>document.getElementById(id);
+const num=(v,d=0)=>v.toLocaleString('en-IN',{minimumFractionDigits:d,maximumFractionDigits:d});
+const usd=v=>'$'+num(v), price=v=>v===null?'':v.toLocaleString('en-IN',{maximumSignificantDigits:6});
+const usd2=v=>'$'+num(v,2), gain=v=>(v<0?'-':v>0?'+':'')+'$'+num(Math.abs(v),2);
+const pct=d=>v=>(v>0?'+':'')+num(v,d)+'%';
+const time=v=>v?new Date(v*1000+($('zone').value==='ist'?19800000:0)).toISOString().slice(0,16).replace('T',' '):'';
+// [key, heading, format, numeric, coloured]
+const VOL=[['now','Volume last 12h',usd,1],['before','12h before',usd,1],['change','Volume change',pct(0),1]];
+const COLS={trades:[['coin','Coin'],['side','Side'],['margin','Invested (margin)',usd2,1],['position','Position at 5x',usd2,1],['pnl','P&L after costs',gain,1,1],['entry','Entry candle',time],['entry_price','Entry price',price,1],['half','Half exit candle',time],['half_price','Half exit price',price,1],['exit','Exit candle',time],['exit_price','Exit price',price,1],['reason','Exit reason'],['result','Price result after costs',pct(2),1,1],['wallet','Wallet result',pct(2),1,1],...VOL],
+picks:[['time','Candle',time],['coin','New top coin'],...VOL,['busy','Slot already in a trade',v=>v?'yes':'no']]};
+let tab=Object.keys(DATA)[0],sort=null,dir=-1;
+function draw(){
+  const {kind,rows}=DATA[tab],cols=COLS[kind],q=$('q').value.trim().toUpperCase(),day=$('day').value,at=kind==='trades'?'entry':'time';
+  let r=rows.filter(x=>x.coin.includes(q)&&(!day||time(x[at]).startsWith(day)||(kind==='trades'&&time(x.entry).slice(0,10)<=day&&time(x.exit).slice(0,10)>=day)));
+  if(sort)r=[...r].sort((a,b)=>dir*((a[sort]??-1)>(b[sort]??-1)?1:(a[sort]??-1)<(b[sort]??-1)?-1:0));
+  $('h').innerHTML='<tr>'+cols.map(c=>`<th class="${c[3]?'n':''}"${sort===c[0]?` aria-sort="${dir>0?'ascending':'descending'}"`:''}><button data-k="${c[0]}">${c[1]}${sort===c[0]?(dir>0?' ▲':' ▼'):''}</button></th>`).join('')+'</tr>';
+  $('b').innerHTML=r.map(x=>'<tr>'+cols.map(c=>`<td class="${c[3]?'n':''} ${c[4]?(x[c[0]]>0?'up':'down'):''}">${c[2]?c[2](x[c[0]]):x[c[0]]}</td>`).join('')+'</tr>').join('');
+  $('count').textContent=num(r.length)+' of '+num(rows.length)+' rows'+(kind==='trades'&&r.length?', '+num(100*r.filter(x=>x.result>0).length/r.length)+'% winners, average invested '+usd2(r.reduce((a,x)=>a+x.margin,0)/r.length)+', total P&L '+gain(r.reduce((a,x)=>a+x.pnl,0)):'');
+  $('tabs').innerHTML=Object.keys(DATA).map(k=>`<button data-t="${k}" aria-pressed="${k===tab}">${k}</button>`).join('');
+}
+$('tabs').onclick=e=>{const t=e.target.dataset.t;if(t){tab=t;sort=null;draw()}};
+$('h').onclick=e=>{const k=e.target.dataset.k;if(k){dir=sort===k?-dir:-1;sort=k;draw()}};
+for(const i of ['q','day','zone'])$(i).oninput=draw;
+draw();
+</script></body></html>

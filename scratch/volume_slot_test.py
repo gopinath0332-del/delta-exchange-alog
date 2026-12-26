@@ -27,12 +27,16 @@ INFO      lock     the slot stays with its pick until that coin has traded
           ten+slot one year with the live ten, risk per trade x 10/11 so the total bet stays the same.
                    The ten were picked with hindsight, so this is not evidence.
 
-Run from the repo root:  venv/bin/python scratch/volume_slot_test.py
+Run from the repo root:  venv/bin/python scratch/volume_slot_test.py [report | 4h]
+          report = only write the trades and picks of the 12h volume change to reports/volume_slot/
 """
 
+import json
 import sys
+from bisect import bisect_right
 from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime
+from pathlib import Path
 
 sys.path.insert(0, "scratch")
 from donchian_binance_test import BT, LEV, RM, SEC, run_piece, stats
@@ -59,6 +63,9 @@ from strategies.donchian_strategy import DonchianChannelStrategy
 
 START, SPLIT, WALLET = ts("2024-07-01"), ts("2025-10-01"), 3800.0
 WINDOWS, RANKS, TFS = (8, 12, 24), ("usd", "surge", "change", "usd_alt"), ("1h", "2h")
+SEC["4h"] = 14400
+if "4h" in sys.argv:  # added 2026-12-26 when the user asked for it, after the 1h and 2h results
+    TFS = ("4h",)
 S = DonchianChannelStrategy()
 # trade_from() leaves these out, so they must stay off
 assert S.min_long_days == 0 and S.pnl_exit_pct is None and not S.enable_profit_milestones
@@ -70,8 +77,8 @@ def to_tf(raw, tf):
     if tf == "1h":
         return raw
     how = dict(time="first", open="first", high="max", low="min", close="last", volume="sum")
-    out = raw.groupby(raw.time // 7200).agg(how).reset_index(drop=True)
-    out["time"] = out.time // 7200 * 7200
+    out = raw.groupby(raw.time // SEC[tf]).agg(how).reset_index(drop=True)
+    out["time"] = out.time // SEC[tf] * SEC[tf]
     return out
 
 
@@ -353,7 +360,120 @@ def study(tf):
     return rows, {w: np.percentile(r, [5, 50, 95]) for w, r in rand.items()}, alone
 
 
+def report(tf, window=12):
+    """CSV files for comparing with a chart: every trade of the volume-change slot, and every change of its pick."""
+    live = {s for s, _ in LIVE} | {"ORDERUSD"}
+    raws = {s: load(s) for s in P.symbol if s not in live and (CANDLES / f"{s}_1h.csv").exists()}
+    raws = {s: r for s, r in ((s, to_tf(r, tf)) for s, r in raws.items()) if len(r) > 110}
+    coins = {s: Coin(r) for s, r in raws.items()}
+    v, first = volumes(list(coins))
+    picks = picks_for(v, pools(v, first), "change", window, tf)
+    total = v.rolling(window).sum()
+    when = lambda t, zone: pd.Timestamp(int(t), unit="s", tz="UTC").tz_convert(zone)
+    show = lambda t, zone: when(t, zone).strftime("%Y-%m-%d %H:%M")
+    ist = "Asia/Kolkata"
+
+    def volume(s, t):
+        hour = t + SEC[tf] - 3600
+        now, before = total.at[hour, s], total.at[hour - window * 3600, s]
+        return {
+            f"volume_last_{window}h_usd": round(now),
+            f"volume_{window}h_before_usd": round(before),
+            "volume_change_pct": round(100 * (now / before - 1), 1),
+        }
+
+    rows = []
+    for s, legs in slot(coins, picks, tf).items():
+        d = legs_table({s: legs}, {s: batch_costs(s, raws[s])}, tf)
+        d["pnl"], d["raw"] = pnl(d), 100 * d.part * (d.gross - d.cost - d.funding)
+        d = d.groupby("t0")[["pnl", "raw", "size"]].sum()
+        parts = {x["t0"]: x for x in legs if x["status"] == "PARTIAL"}
+        for x in legs:
+            if x["status"] == "PARTIAL":
+                continue
+            half, r = parts.get(x["t0"]), d.loc[x["t0"] + SEC[tf]]
+            rows.append(
+                {
+                    "coin": s,
+                    "side": x["type"],
+                    "entry_candle_ist": show(x["t0"], ist),
+                    "entry_candle_utc": show(x["t0"], "UTC"),
+                    "entry_price": x["entry_price"],
+                    "half_exit_candle_ist": show(half["t1"], ist) if half else "",
+                    "half_exit_price": half["exit_price"] if half else "",
+                    "exit_candle_ist": show(x["t1"], ist),
+                    "exit_candle_utc": show(x["t1"], "UTC"),
+                    "exit_price": x["exit_price"],
+                    "exit_reason": x["status"],
+                    "price_result_after_costs_pct": round(r.raw, 2),
+                    "wallet_result_pct": round(r.pnl, 3),
+                    "invested_margin_usd": round(r["size"] * WALLET / LEV, 2),
+                    "position_usd": round(r["size"] * WALLET, 2),
+                    "pnl_usd": round(r.pnl / 100 * WALLET, 2),
+                    **volume(s, x["t0"]),
+                }
+            )
+    out = Path("reports/volume_slot")
+    out.mkdir(parents=True, exist_ok=True)
+    trades = pd.DataFrame(rows).sort_values("entry_candle_utc", ascending=False)
+    trades.to_csv(out / f"trades_{window}h_volume_change_{tf}.csv", index=False)
+    busy = [(a, b) for a, b in zip(trades.entry_candle_utc, trades.exit_candle_utc)][::-1]
+    starts, old, changes = [a for a, _ in busy], None, []
+    for t, s in picks.items():
+        if s and s != old:
+            k = bisect_right(starts, show(t, "UTC")) - 1
+            in_trade = k >= 0 and busy[k][0] < show(t, "UTC") <= busy[k][1]
+            when_ = {"candle_ist": show(t, ist), "candle_utc": show(t, "UTC")}
+            changes.append(
+                {**when_, "top_coin": s, **volume(s, t), "slot_already_in_trade": in_trade}
+            )
+        old = s
+    pd.DataFrame(changes[::-1]).to_csv(out / f"picks_{window}h_volume_change_{tf}.csv", index=False)
+    print(tf, len(trades), "trades,", len(changes), "changes of the top coin ->", out)
+
+
+def html(window=12):
+    """One page from the CSV files of report()."""
+    out, data = Path("reports/volume_slot"), {}
+    names = {
+        "entry_candle_utc": "entry",
+        "half_exit_candle_ist": "half",
+        "half_exit_price": "half_price",
+        "exit_candle_utc": "exit",
+        "exit_reason": "reason",
+        "price_result_after_costs_pct": "result",
+        "wallet_result_pct": "wallet",
+        "invested_margin_usd": "margin",
+        "position_usd": "position",
+        "pnl_usd": "pnl",
+        "candle_utc": "time",
+        "top_coin": "coin",
+        "slot_already_in_trade": "busy",
+        f"volume_last_{window}h_usd": "now",
+        f"volume_{window}h_before_usd": "before",
+        "volume_change_pct": "change",
+    }
+    for kind, title in (("trades", "Trades"), ("picks", "Top coin changes")):
+        for tf in ("2h", "1h"):
+            d = pd.read_csv(out / f"{kind}_{window}h_volume_change_{tf}.csv").rename(columns=names)
+            d = d.drop(
+                columns=["entry_candle_ist", "exit_candle_ist", "candle_ist"], errors="ignore"
+            )
+            for c in {"entry", "half", "exit", "time"} & set(d.columns):
+                zone = "Asia/Kolkata" if c == "half" else "UTC"
+                t = pd.to_datetime(d[c]).dt.tz_localize(zone)
+                d[c] = (t - pd.Timestamp(0, tz="UTC")) // pd.Timedelta("1s")
+            data[f"{title} {tf}"] = {"kind": kind, "rows": json.loads(d.to_json(orient="records"))}
+    page = Path("scratch/volume_slot_report.tmpl").read_text()
+    page = page.replace("/*DATA*/null", json.dumps(data, separators=(",", ":")))
+    (out / f"volume_change_{window}h_report.html").write_text(page)
+
+
 def main():
+    if sys.argv[1:] == ["report"]:
+        for tf in TFS:
+            report(tf)
+        return html()
     self_check(
         {s: load(s) for s in ("BTCUSD SOLUSD RIVERUSD PIPPINUSD SOXLBUSD AKEUSD FTMUSD").split()}
     )
