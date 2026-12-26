@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Download 2020-2024 daily candles and funding of every Binance USDT perpetual, delisted ones included.
+"""Download 2020-2024 candles and funding of every Binance USDT perpetual, delisted ones included.
 
-Public data, no key. Existing files are skipped. The two parts can run at the same time:
+Public data, no key. Existing files are skipped. The parts can run at the same time ("hourly" needs
+the daily files; it also writes 2h candles built from the 1h ones):
     venv/bin/python scratch/fetch_binance_history.py candles
+    venv/bin/python scratch/fetch_binance_history.py hourly
     venv/bin/python scratch/fetch_binance_history.py funding
 """
 
@@ -64,18 +66,55 @@ def klines(symbol, start, limit):
     return r.json()
 
 
-def candles_from_archive(symbol):
+def archive(symbol, interval):
     rows = []
-    for key in listing(f"data/futures/um/monthly/klines/{symbol}/1d/"):
+    for key in listing(f"data/futures/um/monthly/klines/{symbol}/{interval}/"):
         month = re.search(r"(\d{4})-\d{2}\.zip$", key)
-        if month and int(month[1]) <= 2024:
+        if month and 2020 <= int(month[1]) <= 2024:
             with zipfile.ZipFile(io.BytesIO(get(FILES + key).content)) as z:
                 lines = z.read(z.namelist()[0]).decode().splitlines()
             rows += [x.split(",") for x in lines if x[0].isdigit()]  # some files have a header
-    if rows:
-        df = pd.DataFrame([[int(r[0]) // 1000, *r[1:6], r[7]] for r in rows])
-        df.columns = ["time", "open", "high", "low", "close", "volume", "quote_volume"]
-        df.sort_values("time").to_csv(ROOT / "daily" / f"{symbol}_1d.csv", index=False)
+    if not rows:
+        return None
+    df = pd.DataFrame([[int(r[0]) // 1000, *r[1:6], r[7]] for r in rows])
+    df.columns = ["time", "open", "high", "low", "close", "volume", "quote_volume"]
+    return df.drop_duplicates("time").sort_values("time")
+
+
+def candles_from_archive(symbol):
+    df = archive(symbol, "1d")
+    if df is not None:
+        df.to_csv(ROOT / "daily" / f"{symbol}_1d.csv", index=False)
+
+
+def save(df, path):
+    part = path.with_suffix(".part")  # an interrupted run never leaves a half-written .csv
+    df.to_csv(part, index=False)
+    part.rename(path)
+
+
+def hourly_one(symbol):
+    one, two = (ROOT / f"{n}hour" / f"{symbol}_{n}h.csv" for n in (1, 2))
+    if two.exists():
+        return
+    df = archive(symbol, "1h")
+    if df is None:
+        print("no 1h archive for", symbol)
+        return
+    save(df, one)
+    df = df.astype(float).astype({"time": int})
+    agg = {"open": "first", "high": "max", "low": "min", "close": "last"}
+    agg |= {"volume": "sum", "quote_volume": "sum"}
+    save(df.groupby(df.time // 7200 * 7200).agg(agg).reset_index(), two)
+
+
+def hourly():
+    for n in (1, 2):
+        (ROOT / f"{n}hour").mkdir(parents=True, exist_ok=True)
+    names = sorted(p.name[: -len("_1d.csv")] for p in (ROOT / "daily").glob("*_1d.csv"))
+    with ThreadPoolExecutor(12) as pool:
+        list(pool.map(hourly_one, names))
+    print("1h files", len(list((ROOT / "1hour").glob("*.csv"))), "of", len(names))
 
 
 def candles():
@@ -133,4 +172,4 @@ def funding():
 
 
 if __name__ == "__main__":
-    {"candles": candles, "funding": funding}[sys.argv[1]]()
+    {"candles": candles, "hourly": hourly, "funding": funding}[sys.argv[1]]()
