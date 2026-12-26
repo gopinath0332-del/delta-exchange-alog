@@ -17,8 +17,15 @@ CANDLE = 4 * 3600
 T0 = 1_700_006_400  # a 4h boundary
 
 
+@pytest.fixture(autouse=True)
+def state_dir(tmp_path):
+    with patch("core.persistence.get_state_dir", return_value=tmp_path):
+        yield tmp_path
+
+
 @pytest.fixture
-def strategy():
+def make():
+    """Build a strategy; a second one for the same symbol is the bot after a restart."""
     risk = SimpleNamespace(
         enable_profit_milestones=True, profit_milestones=[{"pnl_pct": 50.0, "exit_pct": 0.5}]
     )
@@ -29,7 +36,12 @@ def strategy():
     ):
         from strategies.ema_trend_strategy import EMATrendStrategy
 
-        return EMATrendStrategy(symbol="TESTEMAUSD")
+        yield lambda: EMATrendStrategy(symbol="VVVUSD")
+
+
+@pytest.fixture
+def strategy(make):
+    return make()
 
 
 def candles(n=4000, seed=6):
@@ -134,27 +146,26 @@ def test_live_settings():
     assert SETTINGS["strategies"]["ema_trend"]["historical_days"] * 6 >= 1000
 
 
-def test_runner_starts_it_and_sends_the_entry(strategy):
+def run_one_cycle(strategy, df, position=None):
     """One cycle of the real live loop, with a fake exchange and fake order execution."""
     from core.runner import run_strategy_terminal
 
-    df = candles()
-    entry_at = next(i for i, a in expected(df) if a == "ENTRY_LONG" and i > 1000)
-    df = df.iloc[: entry_at + 2].copy()
+    df = df.copy()
     forming = int(time.time()) // CANDLE * CANDLE
     df["time"] += forming - df["time"].iloc[-1]
     client = MagicMock()
     client.get_products.return_value = [{"symbol": "VVVUSD", "id": 1, "tick_size": "0.001"}]
-    client.get_positions.return_value = []
+    client.get_positions.return_value = [position] if position else []
     client.get_historical_candles.return_value = df.to_dict("records")
     (vvv,) = SETTINGS["multi_coin"]["ema_trend"]["symbols"]
     trade = {"enabled": True, "leverage": 2, "order_size": 1, "target_margin": 100.0}
     done = {"success": True, "execution_price": 101.0, "trade_id": "T1"}
+    sleeps = lambda seconds: None if seconds <= 2 else (_ for _ in ()).throw(KeyboardInterrupt)
     with (
         patch("strategies.ema_trend_strategy.EMATrendStrategy", return_value=strategy),
         patch("core.runner.get_trade_config", return_value=trade),
         patch("core.runner.execute_strategy_signal", return_value=done) as execute,
-        patch("core.runner.time.sleep", side_effect=KeyboardInterrupt),
+        patch("core.runner.time.sleep", side_effect=sleeps),
         patch("socket.create_connection"),
     ):
         run_strategy_terminal(
@@ -169,24 +180,56 @@ def test_runner_starts_it_and_sends_the_entry(strategy):
             prefetched_wallet_balance_str="N/A",
             symbol_settings=vvv,
         )
+    return client, execute
+
+
+def entry_candles():
+    df = candles()
+    entry_at = next(i for i, a in expected(df) if a == "ENTRY_LONG" and i > 1000)
+    return df.iloc[: entry_at + 2]
+
+
+def test_runner_starts_it_and_sends_the_entry(strategy):
+    client, execute = run_one_cycle(strategy, entry_candles())
     order = execute.call_args.kwargs
-    assert (
-        order["action"] == "ENTRY_LONG"
-        and order["sizing_config"]["leverage"] == 2
-        and order["atr"] > 0
-    )
-    assert (
-        order["stop_loss_price"] is None
-        and order["stop_loss_pct"] is None
-        and not order["enable_partial_tp"]
-    )
-    assert (
-        strategy.current_position == 1
-        and strategy.trade_id == "T1"
-        and strategy.entry_price == 101.0
-    )
+    assert order["action"] == "ENTRY_LONG" and order["atr"] > 0
+    assert order["sizing_config"]["leverage"] == 2 and not order["enable_partial_tp"]
+    assert order["stop_loss_price"] is None and order["stop_loss_pct"] is None
+    assert strategy.current_position == 1 and strategy.trade_id == "T1"
+    assert strategy.entry_price == 101.0
     asked = client.get_historical_candles.call_args.kwargs
     assert asked["end"] - asked["start"] == 180 * 86400
+
+
+def test_restart_keeps_the_open_trade(make):
+    df, before, after = entry_candles(), make(), make()
+    run_one_cycle(before, df)
+    before.update_excursions(50.0)
+    before.update_excursions(300.0)
+    before.reconcile_position(5, 101.0)  # every cycle saves
+    position = {"product_id": 1, "size": "5", "entry_price": "101"}
+    _, execute = run_one_cycle(after, df, position)
+    execute.assert_not_called()
+    assert (after.current_position, after.trade_id, after.entry_price) == (1, "T1", 101.0)
+    assert (after.min_price_seen, after.max_price_seen) == (50.0, 300.0)
+
+
+def test_position_closed_while_down_is_reported_once(make, state_dir):
+    df, before, after = entry_candles(), make(), make()
+    run_one_cycle(before, df)
+    _, execute = run_one_cycle(after, df)  # the exchange is flat now
+    execute.assert_called_once()  # reported, and no second entry on the same candle
+    call = execute.call_args.kwargs
+    assert call["action"] == "EXIT_LONG" and call["is_reconciliation"] and call["trade_id"] == "T1"
+    assert after.current_position == 0 and not list(state_dir.iterdir())
+    assert after.reconcile_position(0, 0.0) == (None, "")
+
+
+def test_exit_clears_the_saved_trade(strategy, state_dir):
+    strategy.update_position_state("ENTRY_LONG", 0, None, 100.0)
+    assert len(list(state_dir.iterdir())) == 1
+    strategy.update_position_state("EXIT_LONG", 0, None, 120.0)
+    assert not list(state_dir.iterdir()) and strategy.trade_id is None
 
 
 def test_real_config_gives_2x_and_a_capped_size():

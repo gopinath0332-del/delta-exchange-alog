@@ -96,6 +96,35 @@ class EMATrendStrategy(EMACrossStrategy):
         if action == "ENTRY_LONG":
             self.entry_price = price
             self.last_action_candle_ts = self._signal_candle_ts
+        self._save_to_disk()
+
+    def reconcile_position(
+        self,
+        size: float,
+        entry_price: float,
+        current_price: Optional[float] = None,
+        live_pos_data: Optional[Dict[str, Any]] = None,
+    ) -> Tuple[Optional[str], str]:
+        """Follow the exchange position, and keep the saved state current while a trade is open."""
+        held = self.current_position
+        action, reason = super().reconcile_position(size, entry_price)
+        if held and not size and not action:
+            # Closed while the bot was down, for example liquidated: journal it and send the alert.
+            action = "EXIT_LONG" if held == 1 else "EXIT_SHORT"
+            reason = "External Exit while the bot was down (Liquidation or Manual)"
+        if size:
+            self.entry_price = entry_price
+        self._save_to_disk()
+        return action, reason
+
+    def _save_to_disk(self) -> None:
+        """Trades last months, so the trade id and price extremes must survive a restart."""
+        if self.current_position:
+            self.save_state()
+            return
+        acted_on = self.last_action_candle_ts  # still blocks a second entry on the same candle
+        self.clear_state()
+        self.last_action_candle_ts = acted_on
 
     def run_backtest(self, df: pd.DataFrame) -> None:
         """Replay history for the dashboard's trade list."""

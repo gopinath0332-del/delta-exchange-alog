@@ -50,6 +50,7 @@ This document describes the active live trading strategy, entry/exit rules, posi
 | Leverage | `2x`. Do not raise it: without a stop the exchange liquidates the position instead. In the backtest 4 to 6 of 15 trades would have been liquidated at 5x, none at 2x or 3x (deepest dip 23%) |
 | Size | Same formula as section 5 (1.5% of the wallet over 2 x ATR), no even rounding. Margin cap `7%` of the wallet, by the user's decision = a position of at most `14%` at 2x (Donchian coins: `7%` at 5x = `35%`). `max_margin_usd: 1000` still applies, which is `$2,000` of position at 2x |
 | Risk | With no stop, 1.5% is not the most a trade can lose. Worst backtest trade: about 2.7% of the wallet. A liquidation loses the whole margin: up to `7%` of the wallet. If the bot is down, nothing on the exchange closes the position before that |
+| Restart | The open trade (trade ID, entry, highest and lowest price) is saved in `data/state/`. A position that was closed while the bot was down, for example by liquidation, is reported and journaled at the next start |
 | Start | The master service (strategy ID `20`) starts it together with Donchian. ID `14` runs Donchian only |
 
 If the 2x leverage cannot be set on Delta, the entry is skipped with a Discord alert. `VVVUSD` must not be added to another strategy: Delta keeps one net position per coin. Backtest evidence: [ema_cross_results.md](../scratch/ema_cross_results.md).
