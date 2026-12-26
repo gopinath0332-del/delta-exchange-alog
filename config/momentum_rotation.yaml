@@ -1,5 +1,8 @@
 # Momentum rotation backtest (research only; the live bot never reads this file).
 # Run: venv/bin/python run_momentum_rotation.py
+# long_strongest, short_weakest, short_strongest, long_strongest_short_weakest or
+# long_weakest_short_strongest. positions and exit_rank count per side; two sides share the money.
+version: "long_strongest"
 start: null # null = first day from which the universe always held min_universe coins for 7 days
 end: "2026-12-26" # Frozen so results can be repeated; hours before this UTC date are used
 universe: "crypto" # "crypto", or "all" to add tokenised stocks, funds, metals and oil
@@ -14,7 +17,7 @@ exit_rank: 10 # A holding is sold when it ranks below this
 # Money
 initial_capital: 1000.0
 allocation: "available_cash" # Free cash / vacant slots; or "equity_share" = equity / positions
-max_allocation_pct: 30.0 # Largest margin per coin, % of equity at entry
+max_allocation_pct: 30.0 # Largest margin per coin, % of equity at entry (halved with two sides)
 leverage: 1.0
 maintenance_margin_pct: 0.5
 round_contracts: true # Whole contracts only, as on the exchange

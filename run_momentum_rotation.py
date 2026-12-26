@@ -4,6 +4,8 @@
 Reads config/momentum_rotation.yaml and the hourly history made by scripts/fetch_hourly_history.py;
 never loads config/.env or talks to the exchange. Run from the repo root:
     venv/bin/python run_momentum_rotation.py
+    venv/bin/python run_momentum_rotation.py --version short_weakest   (one of VERSIONS in the engine)
+    venv/bin/python run_momentum_rotation.py --compare                 (table and chart of all versions)
 
 PASS MARKS, fixed 2026-12-26 before the first run (all needed; experiments cannot rescue the baseline)
   1 net profit in both halves of the period (split at its middle day)
@@ -13,6 +15,10 @@ PASS MARKS, fixed 2026-12-26 before the first run (all needed; experiments canno
   4 before costs and size limits, beats 95% of portfolios that pick eligible coins at random
   5 still profitable without its best coin
   6 profitable at more than half of the 24 possible ranking hours
+SHORT VERSIONS, fixed before their full run (a quick check on the same data had already lost about 95%)
+  Same marks. Mark 3 compares a short version with shorting the average coin, and a two-sided one with
+  zero (its intercept against the average coin must be positive). The data has been seen, so even a
+  full pass would only be a lead.
 """
 
 import argparse
@@ -34,6 +40,7 @@ from backtest.metrics import calculate_metrics
 from backtest.rotation_engine import (
     HOUR,
     NOT_CRYPTO,
+    VERSIONS,
     Market,
     RotationBacktest,
     RotationConfig,
@@ -44,6 +51,15 @@ from backtest.rotation_engine import (
 from strategies.momentum_rotation import rank_coins
 
 DATA = Path(os.environ.get("BACKTEST_DATA_ROOT", "../backtest-data/crypto-futures"))
+SHORTS = Path("reports/momentum_rotation_short")
+LONG = "long_strongest"
+NAMES = {
+    LONG: "Long the strongest",
+    "short_weakest": "Short the weakest",
+    "short_strongest": "Short the strongest",
+    "long_strongest_short_weakest": "Long strongest, short weakest",
+    "long_weakest_short_strongest": "Long weakest, short strongest",
+}
 FREE = {
     "fee_rate": 0.0,
     "slippage_base": 0.0,
@@ -140,6 +156,7 @@ def summarise(result: dict, cfg: RotationConfig) -> dict:
         "avg_day_pct": float(ret.mean() * 100),
         "worst_day": f"{ret.idxmin() - pd.Timedelta(days=1):%Y-%m-%d}", "worst_day_pct": ret.min() * 100,
         "best_day": f"{ret.idxmax() - pd.Timedelta(days=1):%Y-%m-%d}", "best_day_pct": ret.max() * 100,
+        "liquidations": int((trades.exit_reason == "liquidated").sum()),
         "best_coin": by_coin.index[-1], "best_coin_pnl": by_coin.iloc[-1],
         "worst_coin": by_coin.index[0], "worst_coin_pnl": by_coin.iloc[0],
         **stats,
@@ -175,7 +192,8 @@ def save(
             now = market.index[t]
             history += [
                 (now, r + 1, names[c], signals.score[t, c], c in kept, c in entries, len(ranked))
-                for r, c in enumerate(ranked[:20])
+                for r, c in enumerate(ranked)
+                if r < 20 or (cfg.version != LONG and r >= len(ranked) - 20)
             ]
             held.append(
                 (now, " ".join(names[kept]), " ".join(names[exits]), " ".join(names[entries]))
@@ -323,7 +341,7 @@ def charts(out: Path, curves: dict, base: dict, monthly: pd.DataFrame) -> None:
     ax.set_yscale("log")
     ticks = [
         v
-        for v in (25, 50, 100, 250, 500, 1000, 2000, 4000, 8000, 16000)
+        for v in (1, 5, 10, 25, 50, 100, 250, 500, 1000, 2000, 4000, 8000, 16000)
         if ax.get_ylim()[0] <= v <= ax.get_ylim()[1]
     ]
     ax.set_yticks(ticks, [usd(v) for v in ticks])
@@ -414,10 +432,20 @@ def main() -> None:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument("--config", default="config/momentum_rotation.yaml")
-    parser.add_argument("--reports-dir", default="reports/momentum_rotation")
+    parser.add_argument(
+        "--version", choices=list(VERSIONS), default=None, help="overrides the config"
+    )
+    parser.add_argument("--reports-dir", default=None)
+    parser.add_argument("--compare", action="store_true", help="only compare versions already run")
     parser.add_argument("--random-runs", type=int, default=300)
     args = parser.parse_args()
-    cfg, out = RotationConfig.load(args.config), Path(args.reports_dir)
+    if args.compare:
+        return compare()
+    cfg = RotationConfig.load(args.config)
+    cfg = replace(cfg, version=args.version or cfg.version)
+    direction = sum(side for side, _ in cfg.legs)  # 1 long, -1 short, 0 both
+    title = "Momentum rotation" if cfg.version == LONG else NAMES[cfg.version]
+    out = Path(args.reports_dir) if args.reports_dir else folder_of(cfg.version)
     out.mkdir(parents=True, exist_ok=True)
 
     coverage = availability(cfg, out)
@@ -482,14 +510,15 @@ def main() -> None:
     month = market.usd.loc[start - pd.Timedelta(days=30) : start - HOUR].sum()
     eligible_now = signals.eligible.columns[signals.eligible.loc[start]]
     five = month[eligible_now].nlargest(5).index.tolist()
+    hold, side = ("Short and hold", -1) if direction < 0 else ("Buy and hold", 1)
     benches = {
-        "Buy and hold BTC": ["BTCUSD"],
-        f"Buy and hold all {len(eligible_now)} coins": eligible_now.tolist(),
-        "Buy and hold 5 most traded": five,
+        f"{hold} BTC": ["BTCUSD"],
+        f"{hold} all {len(eligible_now)} coins": eligible_now.tolist(),
+        f"{hold} 5 most traded": five,
     }
-    bench, curves = {}, {"Momentum rotation": daily_equity(result, cfg.initial_capital)}
+    bench, curves = {}, {title: daily_equity(result, cfg.initial_capital)}
     for name, coins in benches.items():
-        r = buy_and_hold(market, cfg, coins, start)
+        r = buy_and_hold(market, cfg, coins, start, side)
         bench[name] = summarise(r, cfg)
         curves[name] = daily_equity(r, cfg.initial_capital)
         print(f"{name:32s} net {bench[name]['net_return_pct']:+8.1f}%", flush=True)
@@ -498,9 +527,10 @@ def main() -> None:
     mean_coin, _ = average_coin(market, signals, cfg, start)
     edge = ranking_edge(market, signals, start)
     edge.round(4).to_csv(out / "ranking_edge.csv")
-    net = curves["Momentum rotation"].pct_change().dropna()
+    net = curves[title].pct_change().dropna()
     net.index -= pd.Timedelta(days=1)
     mean_coin = mean_coin.reindex(net.index).fillna(0)
+    rival = mean_coin * (-1 if direction < 0 else 1)  # what the same side of the average coin made
     halves = {
         "First half": net.index < middle,
         "Second half": net.index >= middle,
@@ -508,12 +538,12 @@ def main() -> None:
     }
     half_rows = {}
     for name, mask in halves.items():
-        y, x = net[mask], mean_coin[mask]
+        y, x = net[mask], rival[mask]
         beta = np.cov(y, x)[0, 1] / x.var()
         resid = y - beta * x
         half_rows[name] = {
             "net": ((1 + y).prod() - 1) * 100, "average_coin": ((1 + x).prod() - 1) * 100,
-            "mean_daily_excess": (y - x).mean() * 100, "beta": beta, "alpha_daily": resid.mean() * 100,
+            "mean_daily_excess": (y - x if direction else y).mean() * 100, "beta": beta, "alpha_daily": resid.mean() * 100,
             "alpha_t": resid.mean() / resid.std() * np.sqrt(len(resid)), "weekly_t": weekly_t(y),
         }  # fmt: skip
     halves_table = pd.DataFrame(half_rows).T
@@ -529,7 +559,7 @@ def main() -> None:
         return (r["hourly"].equity.iloc[-1] / cfg.initial_capital - 1) * 100
 
     market.hourly_usd  # computed once, before the workers start
-    with multiprocessing.get_context("fork").Pool(4) as pool:
+    with multiprocessing.get_context("fork").Pool(3) as pool:
         random_returns = np.array(pool.map(random_run, range(args.random_runs)))
     pd.Series(random_returns, name="return_before_costs_pct").to_csv(
         out / "random_portfolios.csv", index=False
@@ -563,10 +593,10 @@ def main() -> None:
     shares = {3: 50.0, 5: 30.0, 10: 15.0}  # each 1.5 x the equal share
     groups = {
         "A. Portfolio size": {
-            f"Top {n}": base if n == 5 else go(f"experiments/A_top_{n}", positions=n, max_allocation_pct=shares[n])[0] for n in (3, 5, 10)
+            f"{n} coins{'' if direction else ' a side'}": base if n == 5 else go(f"experiments/A_top_{n}", positions=n, max_allocation_pct=shares[n])[0] for n in (3, 5, 10)
         },
         "B. Exit boundary": {
-            f"Exit outside top {n}": base if n == 10 else go(f"experiments/B_exit_{n}", exit_rank=n)[0] for n in (5, 10, 15, 20)
+            f"Exit outside first {n}": base if n == 10 else go(f"experiments/B_exit_{n}", exit_rank=n)[0] for n in (5, 10, 15, 20)
         },
         "C. Rebalancing": {
             **{f"Every {h} hours": go(f"experiments/C_every_{h}h", rebalance_hours=h)[0] for h in (4, 8, 12)},
@@ -614,7 +644,7 @@ def main() -> None:
     pd.DataFrame(stress).T.drop(columns="frac").to_csv(out / "stress.csv", index_label="test")
 
     # calendar and market conditions
-    eq = curves["Momentum rotation"]
+    eq = curves[title]
     monthly = ((1 + net).resample("MS").prod() - 1) * 100
     grid = pd.DataFrame(
         {"y": monthly.index.year, "m": monthly.index.month, "r": monthly.to_numpy()}
@@ -624,7 +654,11 @@ def main() -> None:
     )
     grid["Year"] = [((1 + net[net.index.year == y]).prod() - 1) * 100 for y in grid.index]
     charts(out, curves, result, grid)
-    btc = curves["Buy and hold BTC"].pct_change().dropna()
+    btc = (
+        daily_equity(buy_and_hold(market, cfg, ["BTCUSD"], start), cfg.initial_capital)
+        .pct_change()
+        .dropna()
+    )
     btc.index -= pd.Timedelta(days=1)
     clean = daily_equity(results["baseline"]["frac"], cfg.initial_capital).pct_change().dropna()
     clean.index -= pd.Timedelta(days=1)
@@ -658,7 +692,7 @@ def main() -> None:
             days_held=("hours", lambda x: x.sum() / 24),
             gross=("gross_pnl", "sum"),
             net=("net_pnl", "sum"),
-            points=("net_return_pct", lambda x: x.sum() / cfg.positions),
+            points=("net_return_pct", lambda x: x.sum() / cfg.slots),
         )
         .sort_values("points", ascending=False)
     )
@@ -674,7 +708,7 @@ def main() -> None:
     marks = {
         "1. Net profit in both halves": (f["net"] > 0 and s2["net"] > 0, f"{f['net']:+.0f}% and {s2['net']:+.0f}%"),
         "2. Weekly t of at least 2.4": (base["weekly_t"] >= 2.4, f"{base['weekly_t']:.2f}"),
-        "3. Beats the average coin in both halves": (min(f["mean_daily_excess"], s2["mean_daily_excess"], f["alpha_daily"], s2["alpha_daily"]) > 0, f"daily alpha {f['alpha_daily']:+.2f}% and {s2['alpha_daily']:+.2f}%"),
+        ("3. Beats zero and the average coin in both halves" if direction == 0 else "3. Beats shorting the average coin in both halves" if direction < 0 else "3. Beats the average coin in both halves"): (min(f["mean_daily_excess"], s2["mean_daily_excess"], f["alpha_daily"], s2["alpha_daily"]) > 0, f"daily alpha {f['alpha_daily']:+.2f}% and {s2['alpha_daily']:+.2f}%"),
         "4. Beats 95% of random portfolios before costs": (beats >= 95, f"beats {beats:.0f}%"),
         "5. Profitable without its best coin": (base["net_pnl"] - base["best_coin_pnl"] > 0, usd(base["net_pnl"] - base["best_coin_pnl"])),
         "6. Profitable at most ranking hours": (good_hours > 12, f"{good_hours} of 24"),
@@ -724,6 +758,51 @@ def main() -> None:
     print("report:", out / "REPORT.md")
 
 
+def folder_of(version: str) -> Path:
+    return Path("reports/momentum_rotation") if version == LONG else SHORTS / version
+
+
+def compare() -> None:
+    """One table and one chart of every version that has been run."""
+    rows, curves = {}, {}
+    for version, name in NAMES.items():
+        folder = folder_of(version)
+        b = json.loads((folder / "baseline/summary.json").read_text())
+        marks = json.loads((folder / "pass_marks.json").read_text())
+        tests = [
+            pd.read_csv(folder / f) for f in ("experiments.csv", "stress.csv", "ranking_hours.csv")
+        ]
+        every = pd.concat(tests).net_return_pct
+        hours = tests[2].net_return_pct
+        free = tests[1].iloc[0].free_return_pct
+        rnd = pd.read_csv(folder / "random_portfolios.csv").iloc[:, 0]
+        rows[name] = {
+            "$1,000 became": usd(b["final_capital"]), "Before costs": f"{free:+.0f}%", "Largest fall": f"{b['max_drawdown_pct']:.0f}%",
+            "Worst day": f"{b['worst_day_pct']:.0f}%", "Weekly t": f"{b['weekly_t']:.2f}", "Trades": num(b["trades"]), "Liquidated": b.get("liquidations", 0),
+            "Beats random": f"{(rnd < free).mean() * 100:.0f}%", "Profitable hours": f"{(hours > 0).sum()} of 24",
+            "Best of all settings": f"{every.max():+.0f}%", "Marks passed": f"{sum(m[0] for m in marks.values())} of 6",
+        }  # fmt: skip
+        curves[name] = pd.read_csv(
+            folder / "baseline/daily.csv", index_col=0, parse_dates=True
+        ).equity
+    fig, ax = plt.subplots(figsize=(11, 5.5), dpi=130)
+    for (name, eq), color in zip(curves.items(), (BLUE, ORANGE, AQUA, YELLOW, "#ee7fac")):
+        ax.plot(eq.index, eq, color=color, linewidth=1.8, label=f"{name}: {usd(eq.iloc[-1])}")
+    ax.set_yscale("log")
+    low, high = ax.get_ylim()
+    ticks = [v for v in (1, 5, 10, 50, 100, 500, 1000, 2000, 5000) if low <= v <= high]
+    ax.set_yticks(ticks, [usd(v) for v in ticks])
+    ax.minorticks_off()
+    style(ax, "Value of $1,000 after costs, all versions (log scale)")
+    ax.legend(frameon=False, labelcolor=INK, loc="lower left")
+    fig.tight_layout(), fig.savefig(SHORTS / "all_versions.png"), plt.close(fig)
+    text = "# All versions compared\n\nMade by `run_momentum_rotation.py --compare`.\n\n" + table(
+        pd.DataFrame(rows).T.T, ""
+    )
+    (SHORTS / "COMPARISON.md").write_text(text + "\n\n![All versions](all_versions.png)\n")
+    print(text)
+
+
 def replace_after(market: Market, when: pd.Timestamp, rng) -> Market:
     """Copy of the market with every number from ``when`` on multiplied by random factors."""
 
@@ -762,6 +841,8 @@ def write_report(
     retention,
 ) -> None:
     pct = lambda v, d=1: f"{v:+.{d}f}%"
+    title = "Momentum rotation" if cfg.version == LONG else NAMES[cfg.version]
+    shorting = "Shorting the average coin" if cfg.version.startswith("short") else "Average coin"
     crypto = coverage[coverage.crypto]
     metrics = {
         "Period": f"{b['start'][:10]} to {cfg.end} ({b['days']} days)", "Initial capital": usd(b["initial_capital"]),
@@ -773,14 +854,14 @@ def write_report(
         "Average win / loss": f"{usd(b['avg_win'], 2)} ({pct(b['avg_win_pct'])}) / {usd(b['avg_loss'], 2)} ({pct(b['avg_loss_pct'])})",
         "Average holding time": f"{b['avg_holding_hours'] / 24:.1f} days", "Most losses in a row": b["max_consecutive_losses"],
         "Average positions held": f"{b['avg_positions']:.2f}", "Average / largest exposure": f"{b['avg_exposure_pct']:.0f}% / {b['max_exposure_pct']:.0f}% of equity",
-        "Average daily turnover": f"{b['daily_turnover_pct']:.0f}% of equity", "Replacements": num(b["replacements"]), "Average score of bought coins": pct(b["avg_entry_score_pct"]),
+        "Average daily turnover": f"{b['daily_turnover_pct']:.0f}% of equity", "Replacements": num(b["replacements"]), "Positions liquidated": b["liquidations"], "Average score of chosen coins": pct(b["avg_entry_score_pct"]),
         "Best / worst day": f"{b['best_day']} {pct(b['best_day_pct'])} / {b['worst_day']} {pct(b['worst_day_pct'])}",
         "Best / worst coin": f"{b['best_coin']} {usd(b['best_coin_pnl'])} / {b['worst_coin']} {usd(b['worst_coin_pnl'])}",
-        "Most often bought": ", ".join(f"{s} ({n})" for s, n in trades.symbol.value_counts().head(8).items()),
-        "Buys cut by the volume limit": f"{b['entries_capped']} of {num(b['entries'])}", "Buys skipped (contract too large / no trades)": f"{num(b['skipped_too_small'])} / {b['skipped_no_trades']}",
+        "Most often traded": ", ".join(f"{s} ({n})" for s, n in trades.symbol.value_counts().head(8).items()),
+        "Entries cut by the volume limit": f"{b['entries_capped']} of {num(b['entries'])}", "Entries skipped (contract too large / no trades)": f"{num(b['skipped_too_small'])} / {b['skipped_no_trades']}",
         "Held hours without funding data": b["missing_funding_hours"],
     }  # fmt: skip
-    bench_rows = {"Momentum rotation": b, **bench}
+    bench_rows = {title: b, **bench}
     bench_table = pd.DataFrame(
         {
             n: {
@@ -806,7 +887,7 @@ def write_report(
     hour_values = np.array([s["net_return_pct"] for s in hours.values()])
     month_table = grid.map(lambda v: "" if pd.isna(v) else f"{v:+.0f}%")
     half_table = pd.DataFrame({
-        "Net": halves.net.map(pct), "Average coin": halves.average_coin.map(pct),
+        "Net": halves.net.map(pct), shorting: halves.average_coin.map(pct),
         "Alpha a day": halves.alpha_daily.map(lambda v: pct(v, 2)), "Alpha t": halves.alpha_t.round(2), "Beta": halves.beta.round(2),
     })  # fmt: skip
     edge_table = pd.DataFrame(
@@ -850,11 +931,11 @@ def write_report(
     }
     late = (coverage.first_candle - coverage.listed) / HOUR
     text = (
-        f"""# Momentum rotation backtest
+        f"""# {title}: backtest
 
-Research only. Generated by `run_momentum_rotation.py`; settings in `baseline/config.yaml`. The conclusions are in `ASSESSMENT.md`.
+Research only. Generated by `run_momentum_rotation.py`; settings in `baseline/config.yaml`. The conclusions are in {'`ASSESSMENT.md`' if cfg.version == LONG else '`../ASSESSMENT.md`'}.
 
-## Pass marks (fixed before the first run)
+## Pass marks (fixed before the run)
 
 {table(pd.DataFrame({"Result": {k: v[1] for k, v in marks.items()}, "Verdict": {k: "Pass" if v[0] else "**Fail**" for k, v in marks.items()}}), "Mark")}
 
@@ -887,7 +968,7 @@ Average return after the 00:00 ranking, minus the average eligible coin, before 
 
 {table(edge_table, "Held for")}
 
-Random portfolios before costs: median {pct(np.median(rnd), 0)}, best 5% above {pct(np.percentile(rnd, 95), 0)}; momentum {pct(b['free_return_pct'])}.
+Random portfolios before costs: median {pct(np.median(rnd), 0)}, best 5% above {pct(np.percentile(rnd, 95), 0)}; this version {pct(b['free_return_pct'])}.
 
 ## Months
 
@@ -903,7 +984,7 @@ Average month, as specified and with parts of a contract allowed:
 
 ![Composition](portfolio_composition.png)
 
-{len(by_coin)} coins traded, {(by_coin.net > 0).sum()} made money. "Constant stake" adds up net returns as if every trade had used one fifth of the starting capital, so late trades count as much as early ones although little money was left by then. All coins together: {by_coin.points.sum():+.0f}%; without the best coin {by_coin.points.sum() - by_coin.points.iloc[0]:+.0f}%. Best ten:
+{len(by_coin)} coins traded, {(by_coin.net > 0).sum()} made money. "Constant stake" adds up net returns as if every trade had used 1/{cfg.slots} of the starting capital, so late trades count as much as early ones although little money was left by then. All coins together: {by_coin.points.sum():+.0f}%; without the best coin {by_coin.points.sum() - by_coin.points.iloc[0]:+.0f}%. Best ten:
 
 {coin_table(by_coin.head(10))}
 

@@ -1,4 +1,4 @@
-"""Hour-by-hour portfolio backtest for strategies/momentum_rotation.py (long only, research only).
+"""Hour-by-hour portfolio backtest for strategies/momentum_rotation.py (research only).
 
 SharedWalletPortfolioEngine replays finished single-coin trades. A rotation cannot work that way,
 because which coin is bought depends on all the others, so this engine walks through time itself.
@@ -20,10 +20,21 @@ HOUR = pd.Timedelta(hours=1)
 NOT_CRYPTO = "bStocks|xStock|ONDO Token|Gold|silver"  # in the description of tokenised assets
 
 
+# version -> legs of (side, which end of the ranking); each leg holds ``positions`` coins
+VERSIONS = {
+    "long_strongest": [(1, "strongest")],
+    "short_weakest": [(-1, "weakest")],
+    "short_strongest": [(-1, "strongest")],
+    "long_strongest_short_weakest": [(1, "strongest"), (-1, "weakest")],
+    "long_weakest_short_strongest": [(1, "weakest"), (-1, "strongest")],
+}
+
+
 @dataclass(frozen=True)
 class RotationConfig:
     """Settings; every field is explained in config/momentum_rotation.yaml."""
 
+    version: str
     start: Optional[str]
     end: str
     universe: str
@@ -53,6 +64,8 @@ class RotationConfig:
     max_fill_delay_hours: int
 
     def __post_init__(self) -> None:
+        if self.version not in VERSIONS:
+            raise ValueError(f"unknown version: {self.version}")
         if self.allocation not in ("available_cash", "equity_share"):
             raise ValueError(f"unknown allocation: {self.allocation}")
         if self.universe not in ("crypto", "all"):
@@ -61,6 +74,14 @@ class RotationConfig:
             raise ValueError("leverage, positions and rebalance_hours must be at least 1")
         if self.exit_rank is not None and self.exit_rank < self.positions:
             raise ValueError("exit_rank must not be smaller than positions")
+
+    @property
+    def legs(self) -> List[tuple]:
+        return VERSIONS[self.version]
+
+    @property
+    def slots(self) -> int:
+        return self.positions * len(self.legs)
 
     @classmethod
     def load(cls, path: str = "config/momentum_rotation.yaml") -> "RotationConfig":
@@ -160,7 +181,9 @@ class RotationBacktest:
     def __init__(self, market: Market, cfg: RotationConfig, score: np.ndarray, start: pd.Timestamp):
         self.cfg, self.score, self.index = cfg, score, market.index
         self.symbols = list(market.close.columns)
-        self.o, self.lo, self.c = (x.to_numpy() for x in (market.open, market.low, market.close))
+        self.o, self.hi, self.lo, self.c = (
+            x.to_numpy() for x in (market.open, market.high, market.low, market.close)
+        )
         self.usd = market.usd.fillna(0).to_numpy()
         self.hourly_usd = market.hourly_usd
         self.funding, self.cv = market.funding.to_numpy(), market.contract_value.to_numpy()
@@ -180,7 +203,7 @@ class RotationBacktest:
         self.cash, self.held, self.trades = cfg.initial_capital, {}, []
         self.traded = np.zeros(T)
         exits: set = set()
-        entries: Dict[int, tuple] = {}  # coin -> (score, rank)
+        entries: Dict[int, tuple] = {}  # coin -> (score, rank, side)
         ranked_at = self.t0
         equity, exposure, count = np.full(T, np.nan), np.zeros(T), np.zeros(T, dtype=int)
         stats = {
@@ -209,18 +232,23 @@ class RotationBacktest:
             if (t - self.t0) % cfg.rebalance_hours == 0:
                 stats["skipped_no_trades"] += len(entries)
                 ranked = rank_coins(self.score[t]).tolist()
-                held = list(self.held)
-                if cfg.exit_rank is None:
-                    out, new = [], [c for c in ranked if c not in held][: cfg.positions - len(held)]
-                else:
-                    out, new = select(ranked, held, cfg.positions, cfg.exit_rank)
-                kept = [c for c in held if c not in out]
+                kept, out, new, entries = [], [], [], {}
+                for side, end in cfg.legs:
+                    order = ranked if end == "strongest" else ranked[::-1]
+                    held = [c for c, p in self.held.items() if p["side"] == side]
+                    if cfg.exit_rank is None:
+                        gone, add = [], [c for c in order if c not in held]
+                        add = add[: cfg.positions - len(held)]
+                    else:
+                        gone, add = select(order, held, cfg.positions, cfg.exit_rank)
+                    stay = [c for c in held if c not in gone]
+                    stats["retained_below_slots"] += len(set(stay) - set(order[: cfg.positions]))
+                    kept, out, new = kept + stay, out + gone, new + add
+                    entries |= {c: (self.score[t, c], order.index(c) + 1, side) for c in add}
                 stats["rebalances"] += 1
                 stats["retained"] += len(kept)
-                stats["retained_below_slots"] += len(set(kept) - set(ranked[: cfg.positions]))
                 stats["exits_ranked"] += len(out)
                 exits = set(out)
-                entries = {c: (self.score[t, c], ranked.index(c) + 1) for c in new}
                 ranked_at = t
                 history.append((t, ranked, kept, out, new))
 
@@ -235,16 +263,19 @@ class RotationBacktest:
                     entries = {}
                 # only cash already released is spent, so a late exit can never create leverage
                 for c in list(entries):
-                    if self.usd[t, c] > 0 and len(self.held) < cfg.positions:
-                        self._buy(c, t, *entries.pop(c), fee, stats)
+                    if self.usd[t, c] > 0 and c not in self.held and len(self.held) < cfg.slots:
+                        self._open(c, t, *entries.pop(c), fee, stats)
 
             for c in list(self.held):
                 p, rate = self.held[c], self.funding[t, c]
-                if cfg.leverage > 1:
-                    worst = p["margin"] + p["units"] * (self.lo[t, c] - p["entry"]) - p["funding"]
-                    if worst <= cfg.maintenance_margin_pct / 100 * p["units"] * self.lo[t, c]:
+                side = p["side"]
+                # without leverage a long cannot lose more than its margin, but a short can
+                if cfg.leverage > 1 or side < 0:
+                    worst = self.lo[t, c] if side > 0 else self.hi[t, c]
+                    left = p["margin"] + side * p["units"] * (worst - p["entry"]) - p["funding"]
+                    if left <= cfg.maintenance_margin_pct / 100 * p["units"] * worst:
                         # shortcut: a liquidation loses the whole margin, as the exchange keeps the rest
-                        price = p["entry"] - (p["margin"] - p["funding"]) / p["units"]
+                        price = p["entry"] - side * (p["margin"] - p["funding"]) / p["units"]
                         self._close(c, t, max(price, 0.0), 0.0, 0.0, "liquidated")
                         exits.discard(c)
                         continue
@@ -252,7 +283,7 @@ class RotationBacktest:
                     p["mark"] = self.c[t, c]
                 if cfg.funding_enabled:
                     if np.isfinite(rate):
-                        p["funding"] += p["units"] * p["mark"] * rate
+                        p["funding"] += side * p["units"] * p["mark"] * rate
                     else:
                         stats["missing_funding_hours"] += 1
             equity[t] = self._equity()
@@ -284,24 +315,24 @@ class RotationBacktest:
 
     def _equity(self) -> float:
         return self.cash + sum(
-            p["margin"] + p["units"] * (p["mark"] - p["entry"]) - p["funding"]
+            p["margin"] + p["side"] * p["units"] * (p["mark"] - p["entry"]) - p["funding"]
             for p in self.held.values()
         )
 
-    def _buy(
-        self, c: int, t: int, score: float, rank: int, fee: float, stats: Dict[str, int]
+    def _open(
+        self, c: int, t: int, score: float, rank: int, side: int, fee: float, stats: Dict[str, int]
     ) -> None:
         cfg, px, equity = self.cfg, self.o[t, c], self._equity()
-        vacant = cfg.positions - len(self.held)
-        share = self.cash / vacant if cfg.allocation == "available_cash" else equity / cfg.positions
-        budget = min(self.cash, share, equity * cfg.max_allocation_pct / 100)
+        vacant = cfg.slots - len(self.held)
+        share = self.cash / vacant if cfg.allocation == "available_cash" else equity / cfg.slots
+        budget = min(self.cash, share, equity * cfg.max_allocation_pct / 100 / len(cfg.legs))
         notional = wanted = budget / (
             1 / cfg.leverage + fee
         )  # margin and fee both come from the budget
         if cfg.volume_participation_max:
             notional = min(notional, cfg.volume_participation_max * self.hourly_usd[t, c])
         slip = self.slip(notional)
-        entry = px * (1 + slip)
+        entry = px * (1 + side * slip)
         units = notional / entry
         if cfg.round_contracts:
             units = np.floor(units / self.cv[c] + 1e-9) * self.cv[c]
@@ -315,6 +346,7 @@ class RotationBacktest:
         self.cash -= margin + paid
         self.traded[t] += units * entry
         self.held[c] = {
+            "side": side,
             "units": units,
             "entry": entry,
             "raw": px,
@@ -329,17 +361,18 @@ class RotationBacktest:
 
     def _close(self, c: int, t: int, px: float, slip: float, fee: float, reason: str) -> None:
         p = self.held.pop(c)
-        fill = px * (1 - slip)
+        side = p["side"]
+        fill = px * (1 - side * slip)
         paid = p["units"] * fill * fee
-        self.cash += p["margin"] + p["units"] * (fill - p["entry"]) - p["funding"] - paid
+        self.cash += p["margin"] + side * p["units"] * (fill - p["entry"]) - p["funding"] - paid
         self.traded[min(t, len(self.traded) - 1)] += p["units"] * fill
-        gross = p["units"] * (px - p["raw"])
-        slippage = p["units"] * (p["entry"] - p["raw"] + px - fill)
+        gross = side * p["units"] * (px - p["raw"])
+        slippage = side * p["units"] * (p["entry"] - p["raw"] + px - fill)
         net = gross - slippage - p["fee"] - paid - p["funding"]
         time = self.index[0] + HOUR * t
         entry_time = self.index[p["t"]]
         self.trades.append(
-            {"symbol": self.symbols[c], "entry_time": entry_time, "exit_time": time, "hours": t - p["t"],
+            {"symbol": self.symbols[c], "side": "long" if side > 0 else "short", "entry_time": entry_time, "exit_time": time, "hours": t - p["t"],
              "entry_price": p["entry"], "exit_price": fill, "units": p["units"], "notional": p["units"] * p["entry"],
              "entry_score": p["score"], "entry_rank": p["rank"], "gross_pnl": gross, "slippage": slippage,
              "fees": p["fee"] + paid, "funding": p["funding"], "net_pnl": net,
@@ -348,15 +381,15 @@ class RotationBacktest:
 
 
 def buy_and_hold(
-    market: Market, cfg: RotationConfig, coins: List[str], start: pd.Timestamp
+    market: Market, cfg: RotationConfig, coins: List[str], start: pd.Timestamp, side: int = 1
 ) -> Dict[str, Any]:
-    """Equal-dollar basket bought once and never changed, with the same fees, slippage and funding."""
+    """Equal-dollar basket bought (or sold short, side -1) once and never changed, with the same fees, slippage and funding."""
     score = np.where(market.close.columns.isin(coins), 1.0, np.nan) * np.ones(
         (len(market.index), 1)
     )
     score[market.index != start] = np.nan
     basket = replace(
-        cfg, positions=len(coins), exit_rank=None, max_allocation_pct=100.0, leverage=1.0, ranking_hour_utc=0,
+        cfg, version="long_strongest" if side > 0 else "short_strongest", positions=len(coins), exit_rank=None, max_allocation_pct=100.0, leverage=1.0, ranking_hour_utc=0,
         rebalance_hours=10**9, volume_participation_max=None, round_contracts=False, max_fill_delay_hours=48,
     )  # fmt: skip
     return RotationBacktest(market, basket, score, start).run()

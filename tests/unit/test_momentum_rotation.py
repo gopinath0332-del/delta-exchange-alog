@@ -7,6 +7,7 @@ import pandas as pd
 import pytest
 
 from backtest.rotation_engine import (
+    VERSIONS,
     Market,
     RotationBacktest,
     RotationConfig,
@@ -97,7 +98,9 @@ def test_fewer_coins_than_slots():
     assert select(list("AB"), [], 5, 10) == ([], ["A", "B"])
 
 
-def test_no_future_data_is_used():
+@pytest.mark.parametrize("version", VERSIONS)
+def test_no_future_data_is_used(version):
+    cfg = replace(CFG, version=version)
     m, day = random_market(), 15
     cut = T0 + pd.Timedelta(days=day)
     spoiled = random_market()
@@ -112,7 +115,7 @@ def test_no_future_data_is_used():
         frame.loc[frame.index >= cut] *= np.random.default_rng(1).uniform(
             0.1, 9, frame.loc[frame.index >= cut].shape
         )
-    a, b = run(m), run(spoiled)
+    a, b = run(m, cfg), run(spoiled, cfg)
     index = m.index.get_loc(cut)
     before = lambda r: [
         h for h in r["history"] if h[0] <= index
@@ -123,9 +126,10 @@ def test_no_future_data_is_used():
     pd.testing.assert_frame_equal(a["hourly"][known], b["hourly"][known])
 
 
+@pytest.mark.parametrize("version", VERSIONS)
 @pytest.mark.parametrize("leverage", [1.0, 3.0])
-def test_accounting_adds_up_and_capital_is_never_overspent(leverage):
-    m, cfg = random_market(), replace(CFG, leverage=leverage)
+def test_accounting_adds_up_and_capital_is_never_overspent(leverage, version):
+    m, cfg = random_market(), replace(CFG, leverage=leverage, version=version)
     r = run(m, cfg)
     trades, hourly = r["trades"], r["hourly"]
     assert len(trades) > 20
@@ -133,11 +137,11 @@ def test_accounting_adds_up_and_capital_is_never_overspent(leverage):
     assert final == pytest.approx(cfg.initial_capital + trades.net_pnl.sum())
     parts = trades.gross_pnl - trades.slippage - trades.fees - trades.funding
     assert np.allclose(parts, trades.net_pnl)
-    assert hourly.positions.max() == cfg.positions
+    assert hourly.positions.max() == cfg.slots
     # exposure may exceed the entry leverage only through losses, never at a purchase
     buys = trades.groupby("entry_time").notional.sum()
     assert (hourly.equity * leverage * 1.1).reindex(buys.index).ge(buys).all()
-    if leverage == 1:
+    if leverage == 1 and version == "long_strongest":  # a losing short grows, a long shrinks
         assert hourly.exposure.max() <= 1.0 + 1e-3
 
 
@@ -197,3 +201,36 @@ def test_buy_and_hold_pays_costs_once_and_funding_every_hour():
     assert len(t) == 2
     assert t.funding.sum() == pytest.approx(t.units.sum() * 1e-4 * 72)
     assert t.fees.sum() == pytest.approx(2 * 1000 * 0.0005 * 1.18, rel=0.01)
+
+
+def test_short_weakest_picks_from_the_bottom_and_gains_when_price_falls():
+    idx = pd.date_range(T0, periods=24 * 5, freq="h")
+    close = pd.DataFrame(
+        {"UP": np.linspace(1, 2, len(idx)), "DOWN": np.linspace(2, 1, len(idx))}, idx
+    )
+    cfg = replace(CFG, version="short_weakest", positions=1, exit_rank=1)
+    t = run(market(close, funding=1e-5), cfg)["trades"].iloc[0]
+    assert (t.symbol, t.side) == ("DOWN", "short")
+    assert t.gross_pnl > 0 and t.net_pnl > 0
+    assert t.funding < 0  # a short receives a positive rate
+    assert (
+        t.entry_price < close.DOWN.iloc[71] and t.exit_price > close.DOWN.iloc[-1]
+    )  # slippage hurts
+
+
+def test_short_is_liquidated_when_the_price_doubles():
+    close = pd.DataFrame({"A": 1.0}, index=pd.date_range(T0, periods=24 * 5, freq="h"))
+    close.iloc[80:] = 2.5
+    r = run(market(close), replace(CFG, version="short_strongest", positions=1, exit_rank=1))
+    t = r["trades"].iloc[0]
+    assert t.exit_reason == "liquidated"
+    assert t.net_return_pct == pytest.approx(-100, abs=1)
+    assert r["hourly"].equity.min() >= 0
+
+
+def test_two_sided_version_splits_the_money():
+    m = random_market()
+    r = run(m, replace(CFG, version="long_strongest_short_weakest"))
+    first = r["trades"][r["trades"].entry_time == r["trades"].entry_time.min()]
+    assert set(first.side) == {"long", "short"}
+    assert first.notional.max() <= CFG.initial_capital / 10 * 1.001

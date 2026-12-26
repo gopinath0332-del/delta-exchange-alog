@@ -1,4 +1,4 @@
-"""Momentum rotation: hold the strongest coins, re-ranked on a schedule. RESEARCH ONLY, long only.
+"""Momentum rotation: hold the strongest coins, re-ranked on a schedule. RESEARCH ONLY.
 
 Not registered in core/runner.py or run_terminal.py, so the live bot cannot start it. It is not a
 BaseStrategy: that contract decides one coin at a time, this one compares all coins with each other.
