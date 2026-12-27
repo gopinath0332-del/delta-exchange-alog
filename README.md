@@ -573,6 +573,8 @@ The platform includes a local persistence mechanism to ensure that strategy-spec
 
 ### Optimization & Research Tools
 
+Researched but not live: [Adaptive RSI](docs/adaptive_rsi_strategy.md) (rules, backtest results, checks needed before use).
+
 The platform includes a dedicated research suite in the `scratch/` directory to help you find the absolute best settings for any asset.
 
 #### 1. Broad Screener (`donchian_multi_screener.py`)
