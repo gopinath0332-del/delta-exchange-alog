@@ -55,6 +55,8 @@ This document describes the active live trading strategy, entry/exit rules, posi
 
 If the 2x leverage cannot be set on Delta, the entry is skipped with a Discord alert. `VVVUSD` must not be added to another strategy: Delta keeps one net position per coin. Backtest evidence: [ema_cross_results.md](../scratch/ema_cross_results.md).
 
+**Not live:** `adaptive_rsi` exists for backtests only and cannot be started by the bot. See [adaptive_rsi_strategy.md](adaptive_rsi_strategy.md).
+
 ---
 
 ## 2. Indicators & Signal Basis

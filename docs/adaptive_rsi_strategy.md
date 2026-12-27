@@ -1,6 +1,6 @@
 # Adaptive RSI: Researched Strategy (Not Live)
 
-**Status on 2026-12-27: saved for possible future use. Not live, not approved, no code in this repo.** The user decides whether to use it. The live strategies are in [live_strategy_guide.md](live_strategy_guide.md).
+**Status on 2026-12-27: backtest only. Not live, not approved.** The code is in [adaptive_rsi_strategy.py](../strategies/adaptive_rsi_strategy.py); it is not in the runner, the terminal menu or `settings.yaml`, and its `check_signals` raises an error. The user decides whether to use it. The live strategies are in [live_strategy_guide.md](live_strategy_guide.md).
 
 A mean-reversion rule: buy falls that start to recover, short rises that start to weaken. The RSI levels move with the trend instead of staying at 70/30. The idea comes from a [David Stendahl interview](https://www.youtube.com/watch?v=SW4Hye-_1_4); he gives no exact rules, so the rules below are our own version, fixed before any profit was seen.
 
@@ -77,21 +77,68 @@ Single coins, $1,000 a trade, after costs. Picked after the test, so this is hin
 
 Gold, silver and stock tokens (information only, all trades in 2026): 113 trades, +0.33% on average, t 0.29. Too little data to judge.
 
-## 4. How this differs from this repo's backtests
+## 4. In one wallet with the live strategies
 
-The test ran in the Research project, not in `SharedWalletPortfolioEngine`. Fee, base slippage and funding match the settings here, but it adds GST on fees and leaves out the size-dependent slippage and the 5% volume cap. It uses 10% of the wallet a trade without leverage, not the fractional 5x sizing. **Do not compare these figures directly with the Donchian results.**
+Run on 2026-12-27 with [adaptive_rsi_portfolio.py](../scratch/adaptive_rsi_portfolio.py); plan and pass marks were fixed in its header first. Live strategies as configured (Donchian on ten coins at 5x, EMA trend on VVV at 2x), a shared $1,000 wallet, 25 December 2025 to 25 December 2026, this repo's sizing, costs and funding. Adaptive RSI runs at 2x, only on coins no live strategy uses.
+
+| | Final wallet | Return | Worst drop | Adaptive trades | Adaptive profit | Marks met |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Live strategies alone | $7,299 | +630% | 20.1% | | | |
+| + ETH | $7,489 | +649% | 20.1% | 38 | $43 | 0 of 5 |
+| + ADA | $7,738 | +674% | 20.2% | 7 | $87 | 3 of 5 |
+| + ETH and ADA | $7,654 | +665% | 20.1% | 45 | $132 | 2 of 5 |
+| + every liquid coin (106 traded) | $9,374 | +837% | 21.8% | 727 | $1,324 | 1 of 5 |
+
+| Pass mark | ETH | ADA | ETH and ADA | Every liquid coin |
+| :--- | :--- | :--- | :--- | :--- |
+| 1. Wallet higher, worst drop not larger | No, by a hair | No, by a hair | Yes | No |
+| 2. Better return / worst drop in both halves | No | Yes | No | No |
+| 3. Adaptive trades make money in both halves | No, $23 / -$1 | Yes, $20 / $20 | Yes, $44 / $20 | Yes, $273 / $252 |
+| 4. Beats 95% of the same trades moved in time | No, 77% | Yes, 100% | No, 89% | No, 87% |
+| 5. t of the daily difference at least 3.8 | No, 0.60 | No, 2.28 | No, 0.98 | No, 0.69 |
+
+Halves split at 1 July 2026, each run from $1,000.
+
+- **The baseline is far too good.** The live coins were picked with hindsight. Read the differences, not the returns. Part of the higher wallet is the live strategies compounding from a slightly larger balance.
+- **ADA is 7 trades,** and it was named after seeing that it did best.
+- **It moves separately from the live strategies:** daily correlation -0.03 to -0.07.
+- **Every liquid coin:** shorts made $1,682 and longs lost $358. 52 entries were skipped because margin was full. 53 of 106 coins made money.
+- **5x (information):** ETH $118, ADA $207, every liquid coin $476 with a 29.7% drop. With every liquid coin, the stop was further away than liquidation on 33% of trades (3% on ETH, none on ADA). At 2x: 3%, none and none.
+- **Fixed 30/70 (information):** worse in every set. Every liquid coin fell to +378% with a 30.5% drop.
+- **Alone, no live strategies, from July 2024:** ETH +6.6% (drop 4.1%), ADA +15.9% (2.4%), both +24.1% (4.7%), every liquid coin +53.8% (43.4%).
+
+Top 10 in the "every liquid coin" run, 4-hour, dollars in that shared wallet. Picked after the test, so this is hindsight.
+
+| Coin | Trades | Win rate | Average trade | Profit | Without best 2 |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| DOGE | 33 | 73% | $11.76 | $388 | $230 |
+| AKE | 9 | 67% | $42.70 | $384 | -$18 |
+| UNI | 20 | 80% | $17.36 | $347 | $194 |
+| ZEC | 36 | 58% | $7.38 | $266 | -$20 |
+| BLESS | 11 | 64% | $21.23 | $234 | -$117 |
+| ZRO | 2 | 100% | $92.64 | $185 | $0 |
+| BCH | 21 | 76% | $7.81 | $164 | $27 |
+| PIPPIN | 16 | 62% | $10.13 | $162 | $11 |
+| VELVET | 7 | 71% | $22.12 | $155 | $46 |
+| MUBARAK | 4 | 75% | $33.25 | $133 | -$91 |
+
+**Limits:** one year, not unseen data, worst drop on closed trades only, no liquidation modelled. About 470 variants were tried on this data before.
+
+**Checks:** the script reproduces the recorded Donchian baseline (+496%, 20.1% drop). The strategy class matches the Research backtest on 1,765 of 1,768 adaptive trades; the rest sit at the $1 million volume line or were open when that test began.
+
+**Earlier related test:** [rsi_reversal_results.md](../scratch/rsi_reversal_results.md) tested fixed RSI 30/70 with an exit at the opposite level (not the middle) on all coins and found losses on most versions. Different exits and stops, same family of idea.
 
 ## 5. Before using it live
 
-None of these are done:
-1. Backtest it here with `SharedWalletPortfolioEngine`, together with the live strategies.
+Only the first is done:
+1. ~~Backtest it here with the live strategies in one wallet.~~ Done on 2026-12-27, see section 4.
 2. Choose coins by a fixed rule, not from the winners above.
 3. Keep each coin in one strategy only: Delta holds one net position per coin.
    On 2026-12-27 `config/settings.yaml` lists these as live: SKYAI, RIVER, BEAT, SOXLB, H, EVAA, PI, WLD, KITE, AIOT and VVV.
    ETH and ADA are in neither live strategy.
-4. Test leverage separately. The wallet above fell 44.3% with none.
+4. Decide the leverage. Section 4 used 2x; at 5x the stop can be further away than liquidation.
 5. Paper trade with the rules unchanged, and compare real fills with the 0.10% slippage, above all on stops.
-6. Get the user's explicit OK, then follow "Adding a strategy" in [AGENTS.md](../AGENTS.md).
+6. Get the user's explicit OK, then write `check_signals` and follow "Adding a strategy" in [AGENTS.md](../AGENTS.md). `test_backtest_only` must be changed on purpose at that point.
 
 Older RSI strategies here trade the other way. For example, `rsi_200_ema` on ETH buys when RSI crosses above 70, while this rule shorts strength.
 
