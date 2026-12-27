@@ -6,6 +6,21 @@ The core infrastructure is built and tested. This document tracks remaining feat
 
 ---
 
+## 📌 Planned for the Future
+
+### Adaptive RSI strategy (live version)
+
+**Status**: To implement in future (user decision 2026-12-27). Backtest-only code exists; not approved for live yet.
+
+- [x] Backtest class, unit tests and shared-wallet test
+- [ ] Choose the coins by a fixed rule, and the leverage
+- [ ] Write `check_signals`, then paper trade with the rules unchanged
+- [ ] Get the user's explicit OK before any live order
+
+Rules, results and full checklist: [docs/adaptive_rsi_strategy.md](docs/adaptive_rsi_strategy.md), section 5.
+
+---
+
 ## 🔴 High Priority (Core Functionality)
 
 ### 1. WebSocket Client (`api/websocket_client.py`)

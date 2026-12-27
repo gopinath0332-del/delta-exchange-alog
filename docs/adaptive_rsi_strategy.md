@@ -1,6 +1,6 @@
 # Adaptive RSI: Researched Strategy (Not Live)
 
-**Status on 2026-12-27: backtest only. Not live, not approved.** The code is in [adaptive_rsi_strategy.py](../strategies/adaptive_rsi_strategy.py); it is not in the runner, the terminal menu or `settings.yaml`, and its `check_signals` raises an error. The user decides whether to use it. The live strategies are in [live_strategy_guide.md](live_strategy_guide.md).
+**Status on 2026-12-27: to implement in future (user decision). Backtest only for now: not live, not yet approved for live.** The code is in [adaptive_rsi_strategy.py](../strategies/adaptive_rsi_strategy.py); it is not in the runner, the terminal menu or `settings.yaml`, and its `check_signals` raises an error. The user decides whether to use it. The live strategies are in [live_strategy_guide.md](live_strategy_guide.md).
 
 A mean-reversion rule: buy falls that start to recover, short rises that start to weaken. The RSI levels move with the trend instead of staying at 70/30. The idea comes from a [David Stendahl interview](https://www.youtube.com/watch?v=SW4Hye-_1_4); he gives no exact rules, so the rules below are our own version, fixed before any profit was seen.
 
