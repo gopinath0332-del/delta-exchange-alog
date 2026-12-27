@@ -19,6 +19,40 @@ The core infrastructure is built and tested. This document tracks remaining feat
 
 Rules, results and full checklist: [docs/adaptive_rsi_strategy.md](docs/adaptive_rsi_strategy.md), section 5.
 
+### Mean reversion strategy (full method, monthly refit)
+
+**Status**: To implement in future (user decision 2026-12-27). No code in this repo yet; not approved for live.
+
+**Idea**: when price stretches too far from its 1-hour average, bet that it comes back.
+
+**Rules as tested** (closed 1-hour UTC candles, long and short):
+
+1. **Coins**, on the 1st of each month: average volume of $1 million a day over 20 days and 600 hours of history. Cut the
+   last 180 days of closes into 3% bricks, skip coins with under 30, and keep the third that reverses direction most often.
+2. **Settings**, same day, per coin: test EMA 50 / 100 / 200, band 3 / 4 / 5 / 6 / 8 x ATR (same length as the EMA) and stop
+   2 / 2.5 / 3 x the target distance on trades closed in those 180 days. Score is profit after costs averaged with the
+   neighbouring settings. Needs 10 trades and a score above zero, or the coin is skipped that month.
+3. **Entry**: the close moves outside the band (the previous close was not outside on that side). Trade towards the EMA at
+   the next open; skip if the open is already past the target.
+4. **Exit**: target is the EMA value of the signal candle, fixed. The stop does not move. No trend filter, no time limit.
+5. **Size as tested**: 10 places, each 10% of the wallet, no leverage, one trade a coin.
+
+**Backtest** (Delta, January 2025 to 18 December 2026, after costs): 434 trades, 70.7% won (about 72.7% needed), +0.36% a
+trade (2025 +0.92%, 2026 -0.19%), wallet +13.1%, worst fall -22.9%, t 0.44 against 3.66, so it could be luck. 1 of 6 pass
+marks met. Refitting on 90 days lost 0.41% a trade; on 365 days it made 1.69%, the best of six versions.
+
+- [ ] Fix the open choices before any new test: refit window, share of coins, leverage
+- [ ] Write the backtest class with unit tests, and match it to the research script
+- [ ] Test it in one shared wallet with the live strategies, skipping coins they already use (Delta keeps one net position a
+      coin). The backtest above did not skip them, so its results could change
+- [ ] Write `check_signals` and the monthly refit. Keep managing an open trade, with its original target and stop, after its
+      coin drops off the monthly list
+- [ ] Paper trade with the rules unchanged
+- [ ] Get the user's explicit OK before any live order
+
+Research repo, next to this one: `../Research/mean_reversion_check.py` (`full()` and `best()`) and
+`../Research/notes/2021-friedrichowski-mean-reversion.md`.
+
 ---
 
 ## 🔴 High Priority (Core Functionality)
