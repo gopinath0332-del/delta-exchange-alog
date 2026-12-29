@@ -164,6 +164,20 @@ strategies:
     historical_days: 180 # 1,080 4h candles, so EMA 200 is settled
     enable_profit_milestones: false # Override the global 50% milestone: winners run until the cross
 
+  # EMA + Supertrend: long and short, ENAUSD 2h and SUIUSD 4h (multi_coin.ema_supertrend)
+  # The user's crude oil settings from pine/crude-oil-mini-EMA-Supertrend.pine. No stop-loss, as in the Pine file.
+  ema_supertrend:
+    trend_ema_length: 200
+    fast_ema_length: 20
+    slow_ema_length: 50
+    flat_lookback: 20 # EMA 200 must have moved flat_atr_mult x ATR over this many candles
+    flat_atr_mult: 0.5
+    atr_length: 10
+    supertrend_factor: 13.0
+    atr_mult_tp: 5.5 # Half closes at this many ATRs from the entry
+    historical_days: 160 # Enough for exact signals; must stay under 2,000 candles (1,920 on 2h), see rest_client paging
+    enable_profit_milestones: false # Override the global 50% milestone
+
   # EMA Channel Strategy (Long & Short)
   # Upper Band = EMA(High, channel_length)
   # Lower Band = EMA(Low,  channel_length)
@@ -322,6 +336,30 @@ multi_coin:
         atr_margin_multiplier: 2.0
         target_margin: 100
         log_file: logs/vvv.log
+
+  # Third strategy, added 2026-12-29. No stop: leverage is set so that no backtest trade would have been liquidated.
+  ema_supertrend:
+    mode: live
+    symbols:
+      - symbol: ENAUSD
+        timeframe: 2h
+        candle_type: standard
+        leverage: 2 # Deepest move against a backtest trade: 28%
+        fractional_margin_cap: 0.07
+        position_sizing_type: "atr"
+        atr_margin_multiplier: 2.0
+        target_margin: 100
+        log_file: logs/ena.log
+      - symbol: SUIUSD
+        timeframe: 4h
+        candle_type: standard
+        leverage: 1 # October 2025 crash: 83% against a long, liquidated at 2x
+        fractional_margin_cap: 0.07
+        position_sizing_type: "atr"
+        atr_margin_multiplier: 2.0
+        target_margin: 100
+        log_file: logs/sui.log
+
   # bb_breakout:
   #   mode: paper
   #   symbols:
@@ -440,6 +478,12 @@ single_coin:
     target_margin: 100
   VVV:
     leverage: 2 # Traded without a stop, see multi_coin.ema_trend
+    target_margin: 100
+  ENA:
+    leverage: 2 # Traded without a stop, see multi_coin.ema_supertrend
+    target_margin: 100
+  SUI:
+    leverage: 1 # Traded without a stop, see multi_coin.ema_supertrend
     target_margin: 100
   WLD:
     leverage: 5

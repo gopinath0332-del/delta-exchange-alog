@@ -88,6 +88,7 @@ say so rather than fabricating backtest results.
 | Strategy base | [strategies/base_strategy.py](strategies/base_strategy.py) | State persistence, milestones, MAE/MFE, `calculate_indicators` / `check_signals` / `run_backtest` contract |
 | Active strategy | [strategies/donchian_strategy.py](strategies/donchian_strategy.py) | Live `donchian_channel` (HA candles, 20/9 channels, 100-EMA, raw-close ATR trail, partial TP) |
 | Second strategy | [strategies/ema_trend_strategy.py](strategies/ema_trend_strategy.py) | Live `ema_trend` on `VVVUSD` 4h only (long-only EMA 50/100 cross above EMA 200, no stop, 2x) |
+| Third strategy | [strategies/ema_supertrend_strategy.py](strategies/ema_supertrend_strategy.py) | Live `ema_supertrend` on `ENAUSD` 2h (2x) and `SUIUSD` 4h (1x): EMA 200 + EMA 20/50 + Supertrend 10/13, long and short, half out at 5.5 ATR, no stop |
 | Exchange API | [api/rest_client.py](api/rest_client.py), [api/rate_limiter.py](api/rate_limiter.py) | `DeltaRestClient` wrapper; built-in rate limiting |
 | Trade journal | [core/firestore_client.py](core/firestore_client.py), [core/persistence.py](core/persistence.py) | Firestore journaling, local state in `data/state/` |
 | Notifications | [notifications/](notifications/) | Discord / email alerts |
@@ -130,6 +131,9 @@ Other docs in `docs/` and `TODO.md` are historical design notes and may be out o
      milestone, by the user's decision. Keep `leverage: 2`: without a stop, 5x would have been liquidated in
      4 to 6 of 15 backtest trades. An entry is skipped if the leverage cannot be set. Never put a coin in two
      strategies: Delta keeps one net position per coin.
+   - **Third live strategy (`ema_supertrend`, `ENAUSD` 2h and `SUIUSD` 4h, since 2026-12-29):** no stop-loss. Keep
+     `leverage: 2` on ENA and `1` on SUI: SUI once went 83% against a long, which 2x does not survive. Keep
+     `historical_days: 160`: `get_historical_candles` returns repeated candles from 2,000 per request on.
 3. **Adding a coin:** add it under `single_coin` **and** `multi_coin.donchian_channel.symbols` (if it
    joins the live portfolio) in `config/settings.yaml`, then update the portfolio list in
    `docs/live_strategy_guide.md`.

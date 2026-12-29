@@ -55,6 +55,28 @@ This document describes the active live trading strategy, entry/exit rules, posi
 
 If the 2x leverage cannot be set on Delta, the entry is skipped with a Discord alert. `VVVUSD` must not be added to another strategy: Delta keeps one net position per coin. Backtest evidence: [ema_cross_results.md](../scratch/ema_cross_results.md).
 
+### Third Strategy: EMA + Supertrend on `ENAUSD` and `SUIUSD` (since 2026-12-29)
+
+`ema_supertrend` ([ema_supertrend_strategy.py](../strategies/ema_supertrend_strategy.py)) trades `ENAUSD` on `2h` and `SUIUSD` on `4h`, long and short, in `live` mode. It is the Pine file [crude-oil-mini-EMA-Supertrend.pine](../pine/crude-oil-mini-EMA-Supertrend.pine) with the user's crude oil settings. Sections 2 to 4 below do not apply to it.
+
+| Item | Rule |
+| :--- | :--- |
+| Candles | Standard (not Heikin Ashi), `160` days of history. Stay under 2,000 candles: the API client repeats candles beyond that |
+| Long entry | On two closed candles in a row: close above EMA `200`, Supertrend (ATR `10`, factor `13`) up, EMA `20` above EMA `50`, and EMA 200 has moved at least `0.5` x ATR(20) in `20` candles. Short entry is the mirror image |
+| Late entry | The rule is a state, not a cross. If the conditions already hold when the bot starts, it enters on its first cycle |
+| Partial | Half closes once at `5.5` x ATR(10) from the fill, with a market order on the live price, checked every 10 minutes. A shorter spike is missed; the backtest fills at the level |
+| Exit | A candle closes on the other side of EMA 200 while Supertrend is against the trade too. An opposite signal does not reverse the trade |
+| Same day | After a full exit, also a manual close or a liquidation, there is no new entry until the next UTC day. After that it can enter again if the conditions still hold |
+| Failed order | An entry that fails (no margin left, leverage refused) is tried again every 10 minutes, with an alert each time, as long as the conditions hold |
+| Stop-loss, milestones | **None**, as in the Pine file |
+| Leverage | ENA `2x` (deepest move against a backtest trade: 28%). SUI `1x`: in October 2025 price went 83% against a long, and 2x would have liquidated what was left of it. Do not raise either |
+| Size | Same formula as section 5 with ATR(10), even contracts. Margin cap `7%` of the wallet each = a position of at most `14%` (ENA) and `7%` (SUI) |
+| Risk | With no stop, 1.5% is not the most a trade can lose. A liquidation loses the margin left in the trade: up to `7%` of the wallet. If the bot is down, nothing on the exchange closes the position before that |
+| Restart | The trade, its target, whether half is out, and the blocked day are saved in `data/state/`. A position the bot has no saved state for is adopted without a target |
+| Start | The master service (strategy ID `20`) starts it. ID `14` runs Donchian only |
+
+The 13 live coins can together lock up to `91%` of the wallet as margin. `max_portfolio_margin_pct: 0.80` is only enforced in the backtest. Evidence: [ema_supertrend_results.md](../scratch/ema_supertrend_results.md). `ENAUSD` and `SUIUSD` must not be added to another strategy.
+
 **Not live:** `adaptive_rsi` exists for backtests only and cannot be started by the bot. See [adaptive_rsi_strategy.md](adaptive_rsi_strategy.md).
 
 ---
