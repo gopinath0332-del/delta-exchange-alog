@@ -154,9 +154,9 @@ strategies:
     slow_ema_length: 20 # Slow EMA period
     allow_flip: true # Allow same-bar close & reverse
 
-  # EMA Trend Strategy: long only, VVVUSD 4h (multi_coin.ema_trend)
+  # EMA Trend Strategy: long only, made for VVVUSD 4h. Not live: the user removed it from multi_coin on 2026-12-29.
   # Buy when EMA 50 crosses above EMA 100 with the close above EMA 200; sell when EMA 50 is back below EMA 100.
-  # No stop-loss (user decision 2026-12-26). The coin's 2x leverage keeps liquidation far away; do not raise it.
+  # No stop-loss (user decision 2026-12-26). It was traded at 2x to keep liquidation far away.
   ema_trend:
     fast_ema_length: 50
     slow_ema_length: 100
@@ -323,21 +323,8 @@ multi_coin:
         target_margin: 100
         log_file: logs/aiot.log
 
-  # Second strategy, added 2026-12-26. VVVUSD must not be in another strategy: Delta keeps one net position per coin.
-  ema_trend:
-    mode: live
-    symbols:
-      - symbol: VVVUSD
-        timeframe: 4h
-        candle_type: standard
-        leverage: 2 # No stop: at 5x, 4 to 6 of 15 backtest trades would have been liquidated
-        fractional_margin_cap: 0.07 # At most 7% of the wallet as margin (user decision 2026-12-27), 14% as position at 2x
-        position_sizing_type: "atr"
-        atr_margin_multiplier: 2.0
-        target_margin: 100
-        log_file: logs/vvv.log
-
-  # Third strategy, added 2026-12-29. No stop: leverage is set so that no backtest trade would have been liquidated.
+  # Second strategy, added 2026-12-29. A coin must not be in two strategies: Delta keeps one net position per coin.
+  # No stop: leverage is set so that no backtest trade would have been liquidated.
   ema_supertrend:
     mode: live
     symbols:
@@ -477,7 +464,7 @@ single_coin:
     leverage: 5
     target_margin: 100
   VVV:
-    leverage: 2 # Traded without a stop, see multi_coin.ema_trend
+    leverage: 2 # Not traded now. Keep 2x for ema_trend: it has no stop
     target_margin: 100
   ENA:
     leverage: 2 # Traded without a stop, see multi_coin.ema_supertrend

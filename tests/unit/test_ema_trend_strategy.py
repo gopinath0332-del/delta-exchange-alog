@@ -13,6 +13,16 @@ import yaml
 from core.trading import calculate_position_size, execute_strategy_signal, get_trade_config
 
 SETTINGS = yaml.safe_load((Path(__file__).parents[2] / "config/settings.yaml").read_text())
+VVV = {  # as it was traded live
+    "symbol": "VVVUSD",
+    "timeframe": "4h",
+    "candle_type": "standard",
+    "leverage": 2,
+    "fractional_margin_cap": 0.07,
+    "position_sizing_type": "atr",
+    "atr_margin_multiplier": 2.0,
+    "target_margin": 100,
+}
 CANDLE = 4 * 3600
 T0 = 1_700_006_400  # a 4h boundary
 
@@ -137,12 +147,12 @@ def test_no_stop_and_no_milestone(strategy):
     assert strategy.initial_sl_price is None and getattr(strategy, "stop_loss_pct", None) is None
 
 
-def test_live_settings():
-    (vvv,) = SETTINGS["multi_coin"]["ema_trend"]["symbols"]
-    assert (vvv["symbol"], vvv["timeframe"], vvv["candle_type"]) == ("VVVUSD", "4h", "standard")
-    assert vvv["leverage"] <= 2  # no stop: more leverage brings liquidation within reach
-    donchian = [s["symbol"] for s in SETTINGS["multi_coin"]["donchian_channel"]["symbols"]]
-    assert "VVVUSD" not in donchian
+def test_not_in_the_live_portfolio():
+    # The user removed it on 2026-12-29; ema_supertrend still builds on this class.
+    assert "ema_trend" not in SETTINGS["multi_coin"]
+    assert "VVVUSD" not in [
+        c["symbol"] for s in SETTINGS["multi_coin"].values() for c in s["symbols"]
+    ]
     assert SETTINGS["strategies"]["ema_trend"]["historical_days"] * 6 >= 1000
 
 
@@ -157,7 +167,6 @@ def run_one_cycle(strategy, df, position=None):
     client.get_products.return_value = [{"symbol": "VVVUSD", "id": 1, "tick_size": "0.001"}]
     client.get_positions.return_value = [position] if position else []
     client.get_historical_candles.return_value = df.to_dict("records")
-    (vvv,) = SETTINGS["multi_coin"]["ema_trend"]["symbols"]
     trade = {"enabled": True, "leverage": 2, "order_size": 1, "target_margin": 100.0}
     done = {"success": True, "execution_price": 101.0, "trade_id": "T1"}
     sleeps = lambda seconds: None if seconds <= 2 else (_ for _ in ()).throw(KeyboardInterrupt)
@@ -178,7 +187,7 @@ def run_one_cycle(strategy, df, position=None):
             shared_client=client,
             shared_notifier=MagicMock(),
             prefetched_wallet_balance_str="N/A",
-            symbol_settings=vvv,
+            symbol_settings=VVV,
         )
     return client, execute
 
@@ -238,9 +247,8 @@ def test_real_config_gives_2x_and_a_capped_size():
     fake = SimpleNamespace(
         settings=SETTINGS, risk_management=RiskManagementConfig(**SETTINGS["risk_management"])
     )
-    (vvv,) = SETTINGS["multi_coin"]["ema_trend"]["symbols"]
     with patch("core.config.get_config", return_value=fake):
-        cfg = get_trade_config("VVVUSD", sizing_config=vvv)
+        cfg = get_trade_config("VVVUSD", sizing_config=VVV)
         assert get_trade_config("VVVUSD")["leverage"] == 2  # the fallback path too
     assert (cfg["leverage"], cfg["fractional_margin_cap"], cfg["risk_pct"]) == (2, 0.07, 0.015)
     assert (cfg["sizing_method"], cfg["atr_multiplier"], cfg["max_margin_usd"]) == (

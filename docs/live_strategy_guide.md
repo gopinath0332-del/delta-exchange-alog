@@ -37,25 +37,7 @@ This document describes the active live trading strategy, entry/exit rules, posi
 
 ---
 
-### Second Strategy: EMA Trend on `VVVUSD` (since 2026-12-26)
-
-`ema_trend` ([ema_trend_strategy.py](../strategies/ema_trend_strategy.py)) trades **only `VVVUSD`**, long only, in `live` mode. Sections 2 to 4 below do not apply to it.
-
-| Item | Rule |
-| :--- | :--- |
-| Candles | Standard (not Heikin Ashi) `4h`, `180` days of history so EMA 200 is settled |
-| Entry | EMA `50` crosses above EMA `100` and that candle closes above EMA `200`. A cross below EMA 200 is skipped, with no late entry. A failed order is tried again until the next candle closes |
-| Exit | A candle closes with EMA 50 below EMA 100, also when the cross itself was missed while the bot was down |
-| Stop-loss, partial TP, milestones | **None**, by the user's decision |
-| Leverage | `2x`. Do not raise it: without a stop the exchange liquidates the position instead. In the backtest 4 to 6 of 15 trades would have been liquidated at 5x, none at 2x or 3x (deepest dip 23%) |
-| Size | Same formula as section 5 (1.5% of the wallet over 2 x ATR), no even rounding. Margin cap `7%` of the wallet, by the user's decision = a position of at most `14%` at 2x (Donchian coins: `7%` at 5x = `35%`). `max_margin_usd: 1000` still applies, which is `$2,000` of position at 2x |
-| Risk | With no stop, 1.5% is not the most a trade can lose. Worst backtest trade: about 2.7% of the wallet. A liquidation loses the whole margin: up to `7%` of the wallet. If the bot is down, nothing on the exchange closes the position before that |
-| Restart | The open trade (trade ID, entry, highest and lowest price) is saved in `data/state/`. A position that was closed while the bot was down, for example by liquidation, is reported and journaled at the next start |
-| Start | The master service (strategy ID `20`) starts it together with Donchian. ID `14` runs Donchian only |
-
-If the 2x leverage cannot be set on Delta, the entry is skipped with a Discord alert. `VVVUSD` must not be added to another strategy: Delta keeps one net position per coin. Backtest evidence: [ema_cross_results.md](../scratch/ema_cross_results.md).
-
-### Third Strategy: EMA + Supertrend on `ENAUSD` and `SUIUSD` (since 2026-12-29)
+### Second Strategy: EMA + Supertrend on `ENAUSD` and `SUIUSD` (since 2026-12-29)
 
 `ema_supertrend` ([ema_supertrend_strategy.py](../strategies/ema_supertrend_strategy.py)) trades `ENAUSD` on `2h` and `SUIUSD` on `4h`, long and short, in `live` mode. It is the Pine file [crude-oil-mini-EMA-Supertrend.pine](../pine/crude-oil-mini-EMA-Supertrend.pine) with the user's crude oil settings. Sections 2 to 4 below do not apply to it.
 
@@ -75,7 +57,9 @@ If the 2x leverage cannot be set on Delta, the entry is skipped with a Discord a
 | Restart | The trade, its target, whether half is out, and the blocked day are saved in `data/state/`. A position the bot has no saved state for is adopted without a target |
 | Start | The master service (strategy ID `20`) starts it. ID `14` runs Donchian only |
 
-The 13 live coins can together lock up to `91%` of the wallet as margin. `max_portfolio_margin_pct: 0.80` is only enforced in the backtest. Evidence: [ema_supertrend_results.md](../scratch/ema_supertrend_results.md). `ENAUSD` and `SUIUSD` must not be added to another strategy.
+The 12 live coins can together lock up to `84%` of the wallet as margin. `max_portfolio_margin_pct: 0.80` is only enforced in the backtest. Evidence: [ema_supertrend_results.md](../scratch/ema_supertrend_results.md). `ENAUSD` and `SUIUSD` must not be added to another strategy: Delta keeps one net position per coin. If the leverage cannot be set on Delta, the entry is skipped with a Discord alert.
+
+**Not live:** `ema_trend` (long-only EMA 50/100 cross on `VVVUSD` 4h) was live from 2026-12-26 until the user removed it on 2026-12-29. The bot no longer opens or closes `VVVUSD` trades.
 
 **Not live:** `adaptive_rsi` exists for backtests only and cannot be started by the bot. See [adaptive_rsi_strategy.md](adaptive_rsi_strategy.md).
 

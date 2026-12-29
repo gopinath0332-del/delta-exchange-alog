@@ -225,6 +225,27 @@ half exit at 5.5 ATR removed. $1,000 a trade, 1x, after costs and funding, March
 | ENA and SUI only | +18.5%, drop 4.0% | +29.4%, drop 4.6% |
 | All live strategies | +712.0%, drop 20.2% | +752.9%, drop 19.7% |
 
+## Oil (OILUSD) on all timeframes
+
+Asked for on 2026-12-29 (`ema_supertrend_oil.py`, variants 493 to 499). Settings `mine`, $1,000 a trade, 1x, 0.02% fee and 0.10% slippage a
+side, funding included. OILUSD on Delta exists only since 30 September 2026, so Binance's CLUSDT (US crude, from 1 April) is the longer
+check. In the same months their 4h moves had a correlation of 0.88. Both end on 25 December 2026.
+
+| | Delta trades | Delta profit | Binance trades | Won | Average | Profit | Without best 2 | First / second half | Long / short | Largest fall | t (needs 3.8) |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 5m | 61 | -$255 | 154 | 43% | -$0.40 | -$62 | -$166 | 171 / -233 | -30 / -32 | $295 | -0.29 |
+| 15m | 22 | -$104 | 68 | 59% | $3.74 | $254 | $88 | 219 / 36 | 17 / 237 | $197 | 1.02 |
+| 30m | 8 | $87 | 40 | 53% | $2.15 | $86 | -$109 | 73 / 13 | -156 / 242 | $342 | 0.28 |
+| 1h | 5 | $4 | 20 | 65% | $11.64 | $233 | $15 | 131 / 102 | 51 / 182 | $383 | 0.78 |
+| 2h | 3 | $70 | 17 | 41% | -$18.34 | -$312 | -$509 | -257 / -55 | 19 / -331 | $351 | -1.06 |
+| 4h | 1 | $85 | 4 | 75% | $66.56 | $266 | -$35 | 181 / 86 | 54 / 212 | $180 | 1.03 |
+| 1d | too short | | 0 | | | | | | | | |
+
+- Rule fixed before the run (10+ trades and profit in both halves on Binance, profit on Delta, then highest t): 30m and 1h qualify, 1h is named.
+- 1h does better than 83% of time-shifted copies (mark: 95%). Its deepest move against a trade was 14.5%.
+- In one $1,000 wallet at 2x (`ema_supertrend_oil_wallet.py`) OILUSD 1h made +$1 alone
+  (5 trades), and the live strategies ended at +114.5% with it against +115.4% without, 30 September to 25 December 2026.
+
 ## Limits
 
 - **No stop.** Single shorts lost up to 401% of the stake. With `mine`, price went more than 20% against 6% of 1h, 19% of 2h and
