@@ -1,4 +1,4 @@
-"""Long-only EMA 50/100 cross with an EMA 200 filter and no stop (live on VVVUSD 4h).
+"""Long-only EMA 50/100 cross with an EMA 200 filter and no stop (made for VVVUSD 4h, not live).
 
 Entry: fast EMA crosses above slow EMA and that candle closes above the trend EMA.
 Exit:  a candle closes with fast EMA below slow EMA. No stop, target, partial or milestone exit.
