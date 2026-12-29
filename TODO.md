@@ -53,6 +53,64 @@ marks met. Refitting on 90 days lost 0.41% a trade; on 365 days it made 1.69%, t
 Research repo, next to this one: `../Research/mean_reversion_check.py` (`full()` and `best()`) and
 `../Research/notes/2021-friedrichowski-mean-reversion.md`.
 
+### Daily trend strategy on one coin (30-day breakout, Bitcoin filter)
+
+**Status**: To implement in future (user decision 2026-12-29). No code in this repo yet; not approved for live. The user will
+choose **one coin** to run beside the live coins; it is not chosen yet.
+
+**Idea**: follow a coin that breaks its 30-day range, but only in the direction of Bitcoin's long-term trend.
+
+**Rules as tested** (closed daily candles, 00:00 UTC / 5:30 am IST, normal candles, not Heikin-Ashi):
+
+1. **Long entry**: the coin closes above the highest high of the previous 30 days and Bitcoin closes above its 200-day simple
+   average. Buy at the next open.
+2. **Short entry**: the coin closes below the lowest low of the previous 30 days and Bitcoin closes below its 200-day simple
+   average. Sell at the next open.
+3. **Exit**: long when the coin closes below the lowest low of the previous 15 days, short when it closes above the highest
+   high of the previous 15 days. Exit at the next open.
+4. The Bitcoin filter is checked only at entry. One trade a coin, no adding. No stop loss, profit target or partial exit.
+5. **Size as tested**: live formula (1.5% risk over 2 x ATR(14) daily, at most 7% of the wallet as margin), 2x leverage. With no
+   stop, 1.5% is not the maximum loss; at 2x a move of about 45% against the trade is liquidation.
+
+**Coins** (Delta, after fees, slippage and funding). The first four result columns are $1,000 a trade without leverage, from
+September 2024. The last two are a shared $1,000 wallet with the live strategies, 25 December 2025 to 25 December 2026, where
+live alone made $7,299 with a 20.1% worst drop. The worst drop stayed at about 20% with every coin.
+
+| Coin | Trades / won | Entered in 2025 | Test year | Worst trade | Wallet with live | Rule's own profit | Traded per day |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| ETHUSD | 12 / 83% | $155 | $663 | -19% | $7,714 | $256 | $604.6M |
+| BNBUSD | 10 / 50% | $215 | $602 | -18% | $7,642 | $300 | $1.6M |
+| UNIUSD | 9 / 67% | $33 | $682 | -34% | $7,681 | $223 | $1.7M |
+| XRPUSD | 9 / 56% | -$9 | $529 | -14% | $7,608 | $194 | $8.4M |
+| BTCUSD | 12 / 67% | -$77 | $590 | -16% | $7,648 | $260 | $1,505.8M |
+| DOGEUSD | 11 / 45% | -$820 | $536 | -36% | $7,617 | $227 | $2.4M |
+| ZECUSD | 5 / 60% | -$505 | $1,207 | -51% | $8,286 | $661 | $10.7M |
+| SOLUSD | 14 / 43% | -$798 | $281 | -32% | $7,524 | $121 | $87.1M |
+
+**Evidence for and against**:
+
+- ETH, BNB and UNI made money in both 2025 and the test year. ETH has the most even record and is easy to trade in size. One
+  trade (+303%, November 2024) made $3,033 of XRP's $3,465 total.
+- On all 112 liquid coins the rule lost: 315 trades, 41% won, -3.40% a trade (long -6.96%, short +0.42%), 0 of 5 pass marks.
+- Ten coins chosen from earlier results, beside live: $9,997, 4 of 5 pass marks, t 2.14 against 3.8, so it could be luck.
+- The same method alone lost in the second half of 2025 ($1,000 became $728). Most of the 2026 profit came from shorts in a
+  falling market.
+- These coins were picked from known winners, and one coin gives only 4 to 5 trades a year, too few to prove an edge. The live
+  coins were also picked with hindsight, so $7,299 is too good.
+
+**To do**:
+
+- [ ] User chooses the coin and the leverage. It must not be a coin a live strategy uses (Delta keeps one net position a coin)
+- [ ] Decide whether to add a stop loss. If so, backtest it first; the results above have none
+- [ ] Write the backtest class with unit tests, and match it to the research script
+- [ ] Write `check_signals`: daily candles, plus at least 200 closed daily Bitcoin candles for the filter
+- [ ] Start flat and wait for a new breakout; never join a trade that is already running
+- [ ] Paper trade with the rules unchanged
+- [ ] Get the user's explicit OK before any live order
+
+Research, in the sibling `Research` folder: `../Research/notes/2024-kycek-all-weather-crypto.md` (follow-up section),
+`../Research/trend_all_coins_check.py` and `../Research/trend_one_coin.py`.
+
 ---
 
 ## 🔴 High Priority (Core Functionality)
