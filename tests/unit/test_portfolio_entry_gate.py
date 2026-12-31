@@ -1,5 +1,6 @@
-"""The optional entry gate of the shared-wallet backtest engine."""
+"""The optional entry gate and deposits of the shared-wallet backtest engine."""
 
+from datetime import datetime
 from types import SimpleNamespace
 
 import pytest
@@ -45,3 +46,30 @@ def test_blocked_entry_is_never_opened(batches):
     result = pe.SharedWalletPortfolioEngine(1000.0, entry_gate=Gate({"AUSD"})).run(batches)
     assert result["gated_entries"] == 1
     assert [c["Symbol"] for c in result["per_coin"]] == ["BUSD"]
+
+
+def test_deposit_sizes_later_entries_but_is_not_profit(batches):
+    batches[1]["raw_trades"][0] |= dict(entry_time="03-06-26 00:00", exit_time="03-06-26 05:00")
+    plain = pe.SharedWalletPortfolioEngine(1000.0).run(batches)
+    topped = pe.SharedWalletPortfolioEngine(1000.0, deposits=[(datetime(2026, 6, 2), 1000.0)]).run(
+        batches
+    )
+    profit = lambda r: {c["Symbol"]: c["NetPnL"] for c in r["per_coin"]}
+    assert topped["total_invested"] == 2000.0
+    assert topped["net_pnl"] == pytest.approx(sum(profit(topped).values()))
+    assert topped["final_wallet"] == pytest.approx(2000.0 + topped["net_pnl"])
+    assert profit(topped)["AUSD"] == profit(plain)["AUSD"]  # before the deposit
+    assert profit(topped)["BUSD"] > 1.8 * profit(plain)["BUSD"]  # after it
+
+
+def test_deposit_does_not_hide_a_drawdown(batches):
+    for batch, day in zip(batches, ("01", "03")):
+        batch["raw_trades"][0] |= dict(
+            entry_time=f"{day}-06-26 00:00", exit_time=f"{day}-06-26 05:00", exit_price=95.0
+        )
+    plain = pe.SharedWalletPortfolioEngine(1000.0).run(batches)
+    topped = pe.SharedWalletPortfolioEngine(1000.0, deposits=[(datetime(2026, 6, 2), 1000.0)]).run(
+        batches
+    )
+    assert plain["max_dd_pct"] > 1
+    assert topped["max_dd_pct"] == pytest.approx(plain["max_dd_pct"], rel=0.05)

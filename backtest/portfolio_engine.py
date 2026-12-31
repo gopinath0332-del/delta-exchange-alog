@@ -10,7 +10,7 @@ Models all portfolio symbols against one shared wallet with:
 """
 
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import pandas as pd
 
@@ -60,10 +60,13 @@ class SharedWalletPortfolioEngine:
         sizing_method: str = "fractional",
         fixed_target_margin: float = 100.0,
         entry_gate: Optional[Any] = None,
+        deposits: Optional[List[Tuple[datetime, float]]] = None,
     ):
         # entry_gate (research only): allows(segment, wallet) -> bool before each entry,
         # on_close(segment, net_pnl, wallet) after each exit. None = every entry is allowed.
         self.entry_gate = entry_gate
+        # deposits (research only): (time, USD) added during the run, never counted as profit
+        self.deposits = deposits or []
         self.initial_wallet = initial_wallet
         self.sizing_method = sizing_method
         self.fixed_target_margin = fixed_target_margin
@@ -147,6 +150,7 @@ class SharedWalletPortfolioEngine:
             events.append((first["dt_entry"], 1, "ENTRY", tkey, first))
             for seg in segs:
                 events.append((seg["dt_exit"], 0, "EXIT", tkey, seg))
+        events += [(when, 0, "DEPOSIT", None, amount) for when, amount in self.deposits]
         events.sort(key=lambda x: (x[0], x[1]))
 
         wallet = self.initial_wallet
@@ -167,7 +171,11 @@ class SharedWalletPortfolioEngine:
         closed_records: List[Dict[str, Any]] = []
 
         for dt, _, ev_type, tkey, data in events:
-            if ev_type == "ENTRY":
+            if ev_type == "DEPOSIT":
+                # The peak grows by the same share, so new money cannot hide or shrink a drawdown
+                peak_wallet *= (wallet + data) / wallet if wallet > 0 else 1.0
+                wallet += data
+            elif ev_type == "ENTRY":
                 total_entries += 1
                 if self.entry_gate is not None and not self.entry_gate.allows(data, wallet):
                     gated_entries += 1
@@ -345,11 +353,13 @@ class SharedWalletPortfolioEngine:
                 })
             per_coin.sort(key=lambda x: x["NetPnL"], reverse=True)
 
+        invested = self.initial_wallet + sum(amount for _, amount in self.deposits)
         return {
             "initial_wallet": self.initial_wallet,
+            "total_invested": invested,
             "final_wallet": wallet,
-            "net_pnl": wallet - self.initial_wallet,
-            "return_pct": (wallet - self.initial_wallet) / self.initial_wallet * 100.0,
+            "net_pnl": wallet - invested,
+            "return_pct": (wallet - invested) / invested * 100.0,
             "peak_wallet": peak_wallet,
             "max_dd_pct": max_dd_pct,
             "total_exits": len(df_res),
