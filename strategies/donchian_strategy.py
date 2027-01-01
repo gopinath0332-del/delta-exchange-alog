@@ -22,7 +22,7 @@ class DonchianChannelStrategy(BaseStrategy):
     - Long Entry: Close breaks above upper Donchian channel.
     - Long Exit: Close breaks below lower Donchian channel OR trailing stop hit.
     - Short Entry: Close breaks below lower Donchian channel (if allowed and duration met).
-    - Short Exit: Close breaks above upper Donchian channel OR trailing stop hit.
+    - Short Exit: Close breaks above its own, longer upper channel OR trailing stop hit.
     - Partial TP: 50% exit at Entry +/- (ATR * Multiplier) [if enabled].
     - Trailing Stop: Dynamically updated ATR based stop.
     """
@@ -38,6 +38,7 @@ class DonchianChannelStrategy(BaseStrategy):
         self.trade_mode = cfg.get("trade_mode", "Both") # "Long", "Short", "Both"
         self.enter_period = cfg.get("enter_period", 20)
         self.exit_period = cfg.get("exit_period", 10)
+        self.short_exit_period = cfg.get("short_exit_period", self.enter_period)
         self.atr_period = cfg.get("atr_period", 16)
         self.atr_mult_tp = cfg.get("atr_mult_tp", 4.0)
         self.atr_mult_trail = cfg.get("atr_mult_trail", 2.0)
@@ -114,7 +115,7 @@ class DonchianChannelStrategy(BaseStrategy):
         Calculate Donchian Channels and ATR.
         """
         try:
-            if len(df) < max(self.enter_period, self.exit_period, self.atr_period, self.ema_length) + 1:
+            if len(df) < max(self.enter_period, self.exit_period, self.short_exit_period, self.atr_period, self.ema_length) + 1:
                 return 0.0, 0.0, 0.0, 0.0
                 
             if current_time is None:
@@ -184,7 +185,7 @@ class DonchianChannelStrategy(BaseStrategy):
             df: OHLCV DataFrame (sorted ascending by time).
             current_time_ms: Current epoch time in milliseconds.
         """
-        if df.empty or len(df) < max(self.enter_period, self.exit_period, self.atr_period, self.ema_length) + 2:
+        if df.empty or len(df) < max(self.enter_period, self.exit_period, self.short_exit_period, self.atr_period, self.ema_length) + 2:
             return None, ""
 
         current_time_s = current_time_ms / 1000.0
@@ -210,6 +211,7 @@ class DonchianChannelStrategy(BaseStrategy):
         lower_channel_series = df['low'].rolling(window=self.exit_period).min()
         upper_prev = upper_channel_series.iloc[prev_idx]
         lower_prev = lower_channel_series.iloc[prev_idx]
+        short_exit_prev = df['high'].rolling(window=self.short_exit_period).max().iloc[prev_idx]
         
         # Calculate ATR at closed index for setting levels
         high_low = df['high'] - df['low']
@@ -363,9 +365,9 @@ class DonchianChannelStrategy(BaseStrategy):
                     
             # Exit Short (Channel Breakout)
             elif self.current_position == -1:
-                if close_closed >= upper_prev:
+                if close_closed >= short_exit_prev:
                     action = "EXIT_SHORT"
-                    reason = f"Breakout: Close {close_closed:.4f} >= Upper[prev] {upper_prev:.4f}"
+                    reason = f"Breakout: Close {close_closed:.4f} >= Upper[prev] {short_exit_prev:.4f}"
                     self.last_action_candle_ts = closed_candle_ts
                     return action, reason
                     
@@ -739,6 +741,7 @@ class DonchianChannelStrategy(BaseStrategy):
         # Pre-calculate
         upper_channel = df['high'].rolling(window=self.enter_period).max()
         lower_channel = df['low'].rolling(window=self.exit_period).min()
+        short_exit_channel = df['high'].rolling(window=self.short_exit_period).max()
         
         #  ATR
         high_low = df['high'] - df['low']
@@ -752,7 +755,7 @@ class DonchianChannelStrategy(BaseStrategy):
         ema_series = ema_src.ewm(span=self.ema_length, adjust=False).mean()
         
         for i in range(len(df)):
-            if i < max(self.enter_period, self.exit_period, self.atr_period, self.ema_length) + 1: continue
+            if i < max(self.enter_period, self.exit_period, self.short_exit_period, self.atr_period, self.ema_length) + 1: continue
             
             current_time_ms = df['time'].iloc[i] * 1000
             close = df['close'].iloc[i]
@@ -882,7 +885,7 @@ class DonchianChannelStrategy(BaseStrategy):
                          self.last_long_duration_bars = i - self.long_entry_bar
             
             elif self.current_position == -1:
-                if close >= upper_prev:
+                if close >= short_exit_channel.iloc[i-1]:
                      self.update_position_state("EXIT_SHORT", current_time_ms, indicators, close, "Breakout")
                      
         self._suppress_persistence = previous_suppression

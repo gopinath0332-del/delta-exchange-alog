@@ -54,7 +54,7 @@ def four_band_source():
         ("lower_channel = df['low'].rolling(window=self.exit_period).min()",
          "lower_channel = df['low'].rolling(window=self.bands[1]).min(); short_entry = df['low'].rolling(window=self.bands[2]).min()"),
         ("self.allow_short and close <= lower_prev and", "self.allow_short and close <= short_entry.iloc[i-1] and"),
-        ("if close >= upper_prev:", "if close >= short_exit.iloc[i-1]:"),
+        ("if close >= short_exit_channel.iloc[i-1]:", "if close >= short_exit.iloc[i-1]:"),
     ]  # fmt: skip
     for old, new in swaps:
         assert src.count(old) == 1, old
@@ -89,7 +89,7 @@ def original_job(task):
     class Plain(Original):
         def __init__(self):
             super().__init__()
-            self.exit_period = exit_period
+            self.enter_period, self.exit_period, self.short_exit_period = 20, exit_period, 20
 
     base.DonchianChannelStrategy = Plain
     return batch((symbol, tf))

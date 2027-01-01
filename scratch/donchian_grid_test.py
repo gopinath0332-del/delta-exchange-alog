@@ -79,7 +79,7 @@ def coin_job(args):
             for c, live_exit in ((NOW, 9), ((20, 20, 20, 20), 20)):
                 Fast.bands, base.DonchianChannelStrategy = c, Fast
                 mine = base.run_piece(raw, tf)
-                plain = type("Plain", (Original,), {"__init__": lambda s, p=live_exit: (Original.__init__(s), setattr(s, "exit_period", p))[0]})  # fmt: skip
+                plain = type("Plain", (Original,), {"__init__": lambda s, p=live_exit: (Original.__init__(s), s.__dict__.update(enter_period=20, exit_period=p, short_exit_period=20))[0]})  # fmt: skip
                 base.DonchianChannelStrategy = plain
                 other = base.run_piece(raw, tf)
                 assert mine and [[t.get(k) for k in KEEP] for t in mine] == [[t.get(k) for k in KEEP] for t in other]

@@ -86,7 +86,7 @@ say so rather than fabricating backtest results.
 | Live sizing & execution | [core/trading.py](core/trading.py) | `calculate_position_size`, `get_trade_config`, `execute_strategy_signal` |
 | Live runner | [core/runner.py](core/runner.py) | Multi/single-coin polling loop, reconciliation, order execution, strategy selection |
 | Strategy base | [strategies/base_strategy.py](strategies/base_strategy.py) | State persistence, milestones, MAE/MFE, `calculate_indicators` / `check_signals` / `run_backtest` contract |
-| Active strategy | [strategies/donchian_strategy.py](strategies/donchian_strategy.py) | Live `donchian_channel` (HA candles, 20/9 channels, 100-EMA, raw-close ATR trail, partial TP) |
+| Active strategy | [strategies/donchian_strategy.py](strategies/donchian_strategy.py) | Live `donchian_channel` (HA candles, channels: long 9 in / 9 out, short 9 in / 20 out, 100-EMA, raw-close ATR trail, partial TP) |
 | Second strategy | [strategies/ema_supertrend_strategy.py](strategies/ema_supertrend_strategy.py) | Live `ema_supertrend` on `ENAUSD` 2h (2x) and `SUIUSD` 4h (1x): EMA 200 + EMA 20/50 + Supertrend 10/13, long and short, half out at 5.5 ATR, no stop |
 | Exchange API | [api/rest_client.py](api/rest_client.py), [api/rate_limiter.py](api/rate_limiter.py) | `DeltaRestClient` wrapper; built-in rate limiting |
 | Trade journal | [core/firestore_client.py](core/firestore_client.py), [core/persistence.py](core/persistence.py) | Firestore journaling, local state in `data/state/` |
@@ -125,6 +125,7 @@ Other docs in `docs/` and `TODO.md` are historical design notes and may be out o
    - `pnl_exit_pct: null`, `enable_profit_milestones: false` — intentionally disabled so winning
      trend trades are not cut early (the global `risk_management.enable_profit_milestones: true` is
      overridden per strategy).
+   - `enter_period: 9` (long entry), `exit_period: 9` (long exit and short entry), `short_exit_period: 20`: chosen by the user on 2027-01-01.
    - `trail_stop_on_raw_close: true`; `historical_days: 90` (needed for Heikin Ashi `Open` convergence).
    - **Second live strategy (`ema_supertrend`, `ENAUSD` 2h and `SUIUSD` 4h, since 2026-12-29):** no stop-loss. Keep
      `leverage: 2` on ENA and `1` on SUI: SUI once went 83% against a long, which 2x does not survive. Keep

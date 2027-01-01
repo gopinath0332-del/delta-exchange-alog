@@ -71,10 +71,13 @@ All indicators are computed on the **Heikin Ashi** candle series in [donchian_st
 
 | Indicator | Parameter | Formula / Definition |
 | :--- | :--- | :--- |
-| **Upper Donchian Channel** | `enter_period: 20` | Rolling max of HA `high` over `20` bars (checked against previous closed bar `upper_prev`) |
-| **Lower Donchian Channel** | `exit_period: 9` | Rolling min of HA `low` over `9` bars (checked against previous closed bar `lower_prev`) |
+| **Upper Donchian Channel** (long entry) | `enter_period: 9` | Rolling max of HA `high` over `9` bars (checked against previous closed bar `upper_prev`) |
+| **Lower Donchian Channel** (long exit, short entry) | `exit_period: 9` | Rolling min of HA `low` over `9` bars (checked against previous closed bar `lower_prev`) |
+| **Short Exit Channel** | `short_exit_period: 20` | Rolling max of HA `high` over `20` bars (checked against previous closed bar `short_exit_prev`). Defaults to `enter_period` if left out |
 | **ATR** | `atr_period: 16` | Exponentially weighted moving average (`ewm(span=16, adjust=False)`) of True Range |
 | **Trend EMA** | `ema_length: 100` | `ewm(span=100, adjust=False)` on `ema_source: "close"` |
+
+**Bands changed by the user on 2027-01-01:** long entry from `20` to `9` bars; the other three bands are as before (long exit `9`, short entry `9`, short exit `20`). One year on the live ten coins: +603% against +496%, but it was behind in the second half (+149% against +159%) and lost more on random coins. Evidence: [donchian_grid_results.md](../scratch/donchian_grid_results.md).
 
 ---
 
@@ -84,7 +87,7 @@ Entries are evaluated **only on closed candles** when `current_position == 0`:
 
 ### Long Entry (`ENTRY_LONG`)
 - `allow_long` is `True` (`trade_mode` is `"Long"` or `"Both"`)
-- `close_closed >= upper_prev` (closed HA close breaks above/equals the 20-bar upper channel of the previous bar)
+- `close_closed >= upper_prev` (closed HA close breaks above/equals the 9-bar upper channel of the previous bar)
 - `close_closed > ema_closed` (price is above the 100-EMA trend filter)
 
 ### Short Entry (`ENTRY_SHORT`)
@@ -125,7 +128,7 @@ When in an active position (`current_position != 0`), exits are checked in the f
 
 3. **Channel Breakdown / Breakout Exit (Closed Candle):**
    - **Long:** `close_closed <= lower_prev` → `EXIT_LONG` (closes remaining position).
-   - **Short:** `close_closed >= upper_prev` → `EXIT_SHORT` (closes remaining position).
+   - **Short:** `close_closed >= short_exit_prev` (20 bars) → `EXIT_SHORT` (closes remaining position).
 
 4. **Hard Exchange Stop-Loss (`stop_loss_pct: 0.25`):**
    - Places an intra-candle exchange bracket stop-market order on entry at `25%` of margin (`5.0%` raw price move at `5x` leverage), recalculated to the actual exchange fill price in [core/trading.py](../core/trading.py).
