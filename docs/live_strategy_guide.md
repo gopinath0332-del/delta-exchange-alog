@@ -20,26 +20,30 @@ This document describes the active live trading strategy, entry/exit rules, posi
 
 | Symbol | Timeframe | Candle Type | Leverage |
 | :--- | :---: | :---: | :---: |
-| `SKYAIUSD` | `1h` | Heikin Ashi | `5x` |
 | `RIVERUSD` | `1h` | Heikin Ashi | `5x` |
 | `BEATUSD` | `1h` | Heikin Ashi | `5x` |
-| `SOXLBUSD` | `1h` | Heikin Ashi | `5x` |
-| `HUSD` | `2h` | Heikin Ashi | `5x` |
-| `EVAAUSD` | `2h` | Heikin Ashi | `5x` |
-| `PIUSD` | `2h` | Heikin Ashi | `5x` |
+| `BTWUSD` | `1h` | Heikin Ashi | `5x` |
+| `ZECUSD` | `2h` | Heikin Ashi | `5x` |
+| `AINUSD` | `2h` | Heikin Ashi | `5x` |
 | `WLDUSD` | `2h` | Heikin Ashi | `5x` |
-| `KITEUSD` | `2h` | Heikin Ashi | `5x` |
+| `SKYAIUSD` | `2h` | Heikin Ashi | `5x` |
 | `AIOTUSD` | `2h` | Heikin Ashi | `5x` |
+| `HUSD` | `2h` | Heikin Ashi | `5x` |
+| `EVAAUSD` | `4h` | Heikin Ashi | `5x` |
 
-`SOXLBUSD` (3x semiconductor fund token) is a trial added on 2026-12-25, sized like the other coins.
+**Portfolio changed by the user on 2027-01-02** to the top 10 of a 12-month ranking of all Delta coins. In: `ZECUSD`, `AINUSD`, `BTWUSD`. Out: `PIUSD`, `KITEUSD`, `SOXLBUSD`. New timeframes: `EVAAUSD` `2h` to `4h`, `SKYAIUSD` `1h` to `2h`. The ranking is hindsight: top tens picked the same way earlier made -31%, +25% and +37% in the next six months. Evidence: [donchian_top10_results.md](../scratch/donchian_top10_results.md) and [donchian_top10_portfolio_results.md](../scratch/donchian_top10_portfolio_results.md).
+
+A coin taken off this list is no longer managed after a restart: an open trade keeps only its exchange stop, without trailing stop, partial profit or channel exit. Close it, or wait until it is flat, before restarting.
 
 `strategies/momentum_rotation.py` and `run_momentum_rotation.py` are **research only**: in the backtests of 2026-12-26 the long version lost 99.8% and the four short versions 78% to 96%, and the live bot cannot start it.
 
 ---
 
-### Second Strategy: EMA + Supertrend on `ENAUSD` and `SUIUSD` (since 2026-12-29)
+### Disabled: EMA + Supertrend on `ENAUSD` and `SUIUSD` (live 2026-12-29 to 2027-01-02)
 
-`ema_supertrend` ([ema_supertrend_strategy.py](../strategies/ema_supertrend_strategy.py)) trades `ENAUSD` on `2h` and `SUIUSD` on `4h`, long and short, in `live` mode. It is the Pine file [crude-oil-mini-EMA-Supertrend.pine](../pine/crude-oil-mini-EMA-Supertrend.pine) with the user's crude oil settings. Sections 2 to 4 below do not apply to it.
+**Disabled by the user on 2027-01-02.** Its coin list in `multi_coin.ema_supertrend` is empty, so the bot neither opens nor closes these trades. A trade still open at the restart has no stop on the exchange and nothing manages it: close it first, or add a stop on Delta. The rules below apply only if it is enabled again.
+
+`ema_supertrend` ([ema_supertrend_strategy.py](../strategies/ema_supertrend_strategy.py)) trades `ENAUSD` on `2h` and `SUIUSD` on `4h`, long and short. It is the Pine file [crude-oil-mini-EMA-Supertrend.pine](../pine/crude-oil-mini-EMA-Supertrend.pine) with the user's crude oil settings. Sections 2 to 4 below do not apply to it.
 
 | Item | Rule |
 | :--- | :--- |
@@ -57,7 +61,7 @@ This document describes the active live trading strategy, entry/exit rules, posi
 | Restart | The trade, its target, whether half is out, and the blocked day are saved in `data/state/`. A position the bot has no saved state for is adopted without a target |
 | Start | The master service (strategy ID `20`) starts it. ID `14` runs Donchian only |
 
-The 12 live coins can together lock up to `84%` of the wallet as margin. `max_portfolio_margin_pct: 0.80` is only enforced in the backtest. Evidence: [ema_supertrend_results.md](../scratch/ema_supertrend_results.md). `ENAUSD` and `SUIUSD` must not be added to another strategy: Delta keeps one net position per coin. If the leverage cannot be set on Delta, the entry is skipped with a Discord alert.
+The ten live Donchian coins can together lock up to `70%` of the wallet as margin (`84%` with these two). `max_portfolio_margin_pct: 0.80` is only enforced in the backtest. Evidence: [ema_supertrend_results.md](../scratch/ema_supertrend_results.md). `ENAUSD` and `SUIUSD` must not be added to another strategy: Delta keeps one net position per coin. If the leverage cannot be set on Delta, the entry is skipped with a Discord alert.
 
 **Not live:** `ema_trend` (long-only EMA 50/100 cross on `VVVUSD` 4h) was live from 2026-12-26 until the user removed it on 2026-12-29. The bot no longer opens or closes `VVVUSD` trades.
 
@@ -77,7 +81,7 @@ All indicators are computed on the **Heikin Ashi** candle series in [donchian_st
 | **ATR** | `atr_period: 16` | Exponentially weighted moving average (`ewm(span=16, adjust=False)`) of True Range |
 | **Trend EMA** | `ema_length: 100` | `ewm(span=100, adjust=False)` on `ema_source: "close"` |
 
-**Bands changed by the user on 2027-01-01:** long entry from `20` to `9` bars; the other three bands are as before (long exit `9`, short entry `9`, short exit `20`). One year on the live ten coins: +603% against +496%, but it was behind in the second half (+149% against +159%) and lost more on random coins. Evidence: [donchian_grid_results.md](../scratch/donchian_grid_results.md).
+**Bands changed by the user on 2027-01-01:** long entry from `20` to `9` bars; the other three bands are as before (long exit `9`, short entry `9`, short exit `20`). One year on the ten coins live until 2027-01-02: +603% against +496%, but it was behind in the second half (+149% against +159%) and lost more on random coins. Evidence: [donchian_grid_results.md](../scratch/donchian_grid_results.md).
 
 ---
 

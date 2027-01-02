@@ -14,7 +14,13 @@ from core.trading import calculate_position_size, get_trade_config
 
 SETTINGS = yaml.safe_load((Path(__file__).parents[2] / "config/settings.yaml").read_text())
 CFG = SETTINGS["strategies"]["ema_supertrend"]
-COINS = SETTINGS["multi_coin"]["ema_supertrend"]["symbols"]
+COINS = [  # as traded live from 2026-12-29 to 2027-01-02
+    {"symbol": "ENAUSD", "timeframe": "2h", "candle_type": "standard", "leverage": 2},
+    {"symbol": "SUIUSD", "timeframe": "4h", "candle_type": "standard", "leverage": 1},
+]
+for coin in COINS:
+    coin |= {"fractional_margin_cap": 0.07, "position_sizing_type": "atr"}
+    coin |= {"atr_margin_multiplier": 2.0, "target_margin": 100}
 CANDLE = 2 * 3600
 DAY = 86400
 T0 = 1_699_920_000  # 00:00 UTC
@@ -214,10 +220,12 @@ def test_no_stop_and_no_milestone(strategy):
     assert strategy.initial_sl_price is None and getattr(strategy, "stop_loss_pct", None) is None
 
 
-def test_live_settings():
-    got = {c["symbol"]: (c["timeframe"], c["candle_type"], c["leverage"]) for c in COINS}
+def test_disabled_but_settings_kept():
+    # The user disabled it on 2027-01-02. The bot skips a strategy with an empty coin list.
+    assert SETTINGS["multi_coin"]["ema_supertrend"]["symbols"] == []
     # No stop: with more leverage a move seen in the backtest would have liquidated the position.
-    assert got == {"ENAUSD": ("2h", "standard", 2), "SUIUSD": ("4h", "standard", 1)}
+    got = {c: SETTINGS["single_coin"][c]["leverage"] for c in ("ENA", "SUI")}
+    assert got == {"ENA": 2, "SUI": 1}
     assert (CFG["supertrend_factor"], CFG["atr_mult_tp"]) == (13.0, 5.5)
     # The client pages wrongly from 2,000 candles on; SUI needs about 900 for exact signals.
     assert 900 <= CFG["historical_days"] * 24 / 4 and CFG["historical_days"] * 24 / 2 < 1990
