@@ -56,7 +56,9 @@ def days(s):
         atr = ta.volatility.average_true_range(ha.high, ha.low, ha.close, window=14).iloc[-1]
         week = x[x.time >= run - 7 * DAY]
         daily = week.groupby((run - week.time - 1) // DAY).agg(h=("high", "max"), l=("low", "min"), c=("close", "last"))
-        rows.append(dict(symbol=s, run=run, vol=(last.volume * last.close).sum() * ct.get_contract_value(s), rvol=7 * x.volume[-12:].sum() / max(x.volume[-84:].sum(), 1e-9), adx=ta.trend.ADXIndicator(ha.high, ha.low, ha.close, window=14).adx().iloc[-1], atr2h=100 * atr / price, adr=100 * ((daily.h - daily.l) / daily.c).mean(), up=ha.close.iloc[-1] > ha.close.ewm(span=20, adjust=False).mean().iloc[-1]))  # fmt: skip
+        recent = x[x.time >= run - 15 * DAY]  # for scanner_live_report.py
+        avg15 = (recent.volume * recent.close).sum() * ct.get_contract_value(s) / min(15, np.ceil((run - first) / DAY))
+        rows.append(dict(symbol=s, run=run, avg15=avg15, vol=(last.volume * last.close).sum() * ct.get_contract_value(s), rvol=7 * x.volume[-12:].sum() / max(x.volume[-84:].sum(), 1e-9), adx=ta.trend.ADXIndicator(ha.high, ha.low, ha.close, window=14).adx().iloc[-1], atr2h=100 * atr / price, adr=100 * ((daily.h - daily.l) / daily.c).mean(), up=ha.close.iloc[-1] > ha.close.ewm(span=20, adjust=False).mean().iloc[-1]))  # fmt: skip
     return pd.DataFrame(rows)
 
 
