@@ -35,6 +35,8 @@ This document describes the active live trading strategy, entry/exit rules, posi
 
 A coin taken off this list is no longer managed after a restart: an open trade keeps only its exchange stop, without trailing stop, partial profit or channel exit. Close it, or wait until it is flat, before restarting.
 
+The master service (ID `20`) warns once when a coin in `multi_coin` gets thin: a typical (median) day of the last 15 below $2,00,000. It only informs; trading goes on. See [coin_scanner_architecture.md](coin_scanner_architecture.md).
+
 `strategies/momentum_rotation.py` and `run_momentum_rotation.py` are **research only**: in the backtests of 2026-12-26 the long version lost 99.8% and the four short versions 78% to 96%, and the live bot cannot start it.
 
 ---

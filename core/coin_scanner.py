@@ -1,29 +1,45 @@
 """
 New Coin Scanner Module.
-Scans Delta Exchange for newly listed perpetual contracts, evaluates them using
-technical indicators on 2H Heikin Ashi candles, tracks daily snapshots, and sends reports.
+Scans Delta Exchange for newly listed perpetual contracts, warns when a live coin gets thin and
+sends a weekly summary. Alerts only: it never places orders or changes settings.
 """
 
 import os
 import json
 import time
-import math
 from datetime import datetime, timezone, timedelta
 from typing import List, Dict, Any, Tuple, Optional
 import pandas as pd
-import numpy as np
 import yaml
 import ta
 
 from core.config import Config
 from api.rest_client import DeltaRestClient
 from core.logger import get_logger
+from core.trading import find_balance
 
 logger = get_logger(__name__)
 
 # State paths
 STATE_FILE = "data/scanner_state.json"
 OI_SNAPSHOTS_FILE = "data/oi_snapshots.json"
+
+DAY = 86400
+BAR = 7200  # 2h candles
+MIN_CONTRACTS = 2  # the bot's smallest order: even, so half can be closed (core/trading.py)
+REQUEST_GAP_SEC = 5.0  # the rate limiter is shared with the live trading threads
+TOKEN_KINDS = {"xStock": "stock token", "metal": "commodity token"}  # Delta's own tags
+
+
+def usd(value: float, decimals: int = 0) -> str:
+    """Dollar amount in Indian grouping: 1234567 -> $12,34,567."""
+    text = f"{abs(value):.{decimals}f}"
+    whole, _, frac = text.partition(".")
+    head, tail = whole[:-3], whole[-3:]
+    while head:
+        head, tail = head[:-2], f"{head[-2:]},{tail}"
+    sign = "-" if value < 0 and float(text) else ""
+    return f"{sign}${tail}" + (f".{frac}" if frac else "")
 
 
 class NewCoinScanner:
@@ -33,10 +49,11 @@ class NewCoinScanner:
         self.client = client
         self.config = config
         self.scanner_config = self._load_scanner_config()
+        self.failed: List[str] = []  # what could not be checked in this scan
         self._ensure_data_dir()
 
     def _load_scanner_config(self) -> dict:
-        """Load coin scanner specific configuration."""
+        """Load coin scanner specific configuration. Every key has its default where it is used."""
         yaml_path = "config/coin_scanner.yaml"
         if os.path.exists(yaml_path):
             try:
@@ -47,22 +64,7 @@ class NewCoinScanner:
                 logger.error(f"Failed to load config/coin_scanner.yaml: {e}")
         
         # Safe default configuration
-        return {
-            "min_listing_age_days": 7,
-            "max_listing_age_days": 30,
-            "min_24h_volume_usd": 10000000,
-            "min_rvol": 2.0,
-            "min_adx": 25,
-            "min_adr_pct": 8.0,
-            "min_oi_growth_days": 3,
-            "require_above_ema20": True,
-            "top_n_coins": 3,
-            "removal_volume_min": 10000000,
-            "removal_oi_pct_of_peak": 0.40,
-            "removal_atr_pct_min": 3.0,
-            "removal_adx_min": 20,
-            "removal_adx_days": 30,
-        }
+        return {}
 
     def _ensure_data_dir(self):
         """Ensure the data folder exists."""
@@ -152,6 +154,7 @@ class NewCoinScanner:
 
         except Exception as e:
             logger.error(f"Failed to fetch candidates: {e}", exc_info=True)
+            self.failed.append("product list")
             return []
 
     def apply_heikin_ashi(self, df: pd.DataFrame) -> pd.DataFrame:
@@ -229,142 +232,115 @@ class NewCoinScanner:
             
         return is_increasing, consecutive, growth_rate
 
-    def evaluate_candidate(self, candidate: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-        """
-        Evaluate a single candidate against all 7 entry criteria.
-        Returns metrics dict if passes initial checks, otherwise None.
-        """
-        symbol = candidate["symbol"]
-        
+    def fetch_tickers(self) -> Dict[str, Dict[str, Any]]:
+        """All perpetual tickers in one request: price, open interest, contract size and tags."""
         try:
-            # 1. Fetch Ticker for Volume & current stats
-            ticker = self.client.get_ticker(symbol)
-            if not ticker:
-                return None
-                
-            volume_24h = float(ticker.get("turnover_usd", ticker.get("volume", 0.0)))
-            current_price = float(ticker.get("close", ticker.get("mark_price", 0.0)))
-            current_oi = float(ticker.get("oi_value_usd", 0.0))
-
-            # Always update OI snapshots before any filter checks so daily OI history
-            # accumulates even on low-volume days. This is required for the OI growth
-            # filter to have enough data points across consecutive days.
-            self.update_oi_snapshots(symbol, current_oi)
-
-            # Minimum Volume Check
-            min_vol = self.scanner_config.get("min_24h_volume_usd", 10000000)
-            if volume_24h < min_vol:
-                return None
-            
-            # 2. Fetch candles (last 30 days of 2H candles)
-            # 30 days of 2H = 360 candles
-            end_time = int(time.time())
-            start_time = end_time - (30 * 24 * 3600)
-            
-            candles = self.client.get_historical_candles(
-                symbol=symbol,
-                resolution="2h",
-                start=start_time,
-                end=end_time
+            response = self.client._make_direct_request(
+                "/v2/tickers", params={"contract_types": "perpetual_futures"}
             )
-            
-            if not candles or len(candles) < 84:  # requires at least 7 days (84 2H bars)
-                logger.warning(f"Skipping {symbol}: insufficient candle history ({len(candles) if candles else 0} bars)")
-                return None
-                
-            df = pd.DataFrame(candles)
-            # Ensure chronological order
-            if df["time"].iloc[0] > df["time"].iloc[-1]:
-                df = df.iloc[::-1].reset_index(drop=True)
-                
-            # Apply Heikin Ashi transformation
-            ha = self.apply_heikin_ashi(df)
-            
-            # 3. Calculate indicators
-            # EMA(20) on HA close
-            ema20 = ta.trend.ema_indicator(ha["close"], window=20)
-            # ATR(14) on HA candles
-            atr14 = ta.volatility.average_true_range(ha["high"], ha["low"], ha["close"], window=14)
-            # ADX(14) on HA candles
-            adx14_indicator = ta.trend.ADXIndicator(ha["high"], ha["low"], ha["close"], window=14)
-            adx14 = adx14_indicator.adx()
-            
-            # Today's volume vs 7-day average of 24h volume
-            # Each day is 12 candles on 2H.
-            today_vol = df["volume"].iloc[-12:].sum()
-            
-            # Mean daily volume over last 7 days
-            daily_volumes = []
-            for d in range(7):
-                start_idx = -12 * (d + 1)
-                end_idx = -12 * d if d > 0 else None
-                if end_idx:
-                    daily_volumes.append(df["volume"].iloc[start_idx:end_idx].sum())
-                else:
-                    daily_volumes.append(df["volume"].iloc[start_idx:].sum())
-            avg_vol_7d = float(np.mean(daily_volumes)) if daily_volumes else 0.0
-            rvol = float(today_vol / avg_vol_7d) if avg_vol_7d > 0.0 else 0.0
-            
-            # Current values
-            last_close_ha = float(ha["close"].iloc[-1])
-            last_ema20 = float(ema20.iloc[-1])
-            last_atr = float(atr14.iloc[-1])
-            last_adx = float(adx14.iloc[-1])
-            adr_pct = float(last_atr / current_price * 100.0)
-            
-            # Check OI growth
-            oi_growing, consecutive_oi_days, oi_growth_rate = self.check_oi_growth(symbol, current_oi)
-            oi_growing = bool(oi_growing)
-            consecutive_oi_days = int(consecutive_oi_days)
-            oi_growth_rate = float(oi_growth_rate)
-            
-            # Check Entry Filters
-            min_rvol = float(self.scanner_config.get("min_rvol", 2.0))
-            min_adx = float(self.scanner_config.get("min_adx", 25))
-            min_adr = float(self.scanner_config.get("min_adr_pct", 8.0))
-            require_ema20 = bool(self.scanner_config.get("require_above_ema20", True))
-            min_oi_days = int(self.scanner_config.get("min_oi_growth_days", 3))
-            
-            filters_status = {
-                "age": True,  # Already filtered in candidate list
-                "volume": bool(volume_24h >= min_vol),
-                "rvol": bool(rvol >= min_rvol),
-                "adx": bool(last_adx >= min_adx),
-                "adr": bool(adr_pct >= min_adr),
-                "ema20": bool(last_close_ha > last_ema20 if require_ema20 else True),
-                "oi_growth": bool(consecutive_oi_days >= min_oi_days or oi_growing)  # pass if growing or matches days
-            }
-            
-            # Check if all filters pass
-            passes_all = bool(all(filters_status.values()))
-            
-            metrics = {
-                "symbol": symbol,
-                "product_id": candidate["product_id"],
-                "age_days": candidate["age_days"],
-                "volume_24h": volume_24h,
-                "rvol": round(rvol, 2),
-                "adx": round(last_adx, 2),
-                "adr_pct": round(adr_pct, 2),
-                "last_close_ha": round(last_close_ha, 4),
-                "last_ema20": round(last_ema20, 4),
-                "consecutive_oi_days": consecutive_oi_days,
-                "oi_value_usd": current_oi,
-                "oi_growth_rate": oi_growth_rate,
-                "passes": passes_all,
-                "filters": filters_status
-            }
-            
-            return metrics
-            
+            tickers = {t["symbol"]: t for t in response.get("result", [])}
         except Exception as e:
-            logger.error(f"Error evaluating candidate {symbol}: {e}", exc_info=True)
+            logger.error(f"Failed to fetch tickers: {e}", exc_info=True)
+            tickers = {}
+        if not tickers:
+            self.failed.append("ticker list")
+        return tickers
+
+    def measure(self, symbol: str, ticker: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+        """
+        Volume, daily range and trend strength of one coin from its closed 2h candles.
+        Returns None, and notes the coin in self.failed, if the data cannot be read.
+        """
+        try:
+            if not ticker:
+                raise ValueError("no ticker")
+            now = int(time.time())
+            candles = self.client.get_historical_candles(
+                symbol=symbol, resolution="2h", start=now - 90 * DAY, end=now
+            )
+            if not candles:
+                raise ValueError("no candles")
+            df = pd.DataFrame(candles).astype(float).sort_values("time")
+            df = df[df["time"] + BAR <= now].reset_index(drop=True)  # drop the unfinished candle
+
+            contract_value = float(ticker["contract_value"])
+            price = float(ticker["mark_price"])
+
+            # Days are counted back from now; a day without a trade counts as zero volume
+            day = ((now - df["time"] - BAR) // DAY).astype(int)
+            n_days = int(day.max()) + 1
+            traded = (df["volume"] * df["close"] * contract_value).groupby(day).sum()
+            traded = traded.reindex(range(n_days), fill_value=0.0)
+            daily = df.groupby(day).agg({"high": "max", "low": "min", "close": "last"})
+            daily_range = ((daily["high"] - daily["low"]) / daily["close"] * 100.0).loc[:6].mean()
+            week_avg = traded.iloc[:7].mean()
+
+            ha = self.apply_heikin_ashi(df)
+            ema20 = ta.trend.ema_indicator(ha["close"], window=20)
+            adx = 0.0  # too short a history for ADX
+            if len(ha) >= 28:
+                adx = float(
+                    ta.trend.ADXIndicator(ha["high"], ha["low"], ha["close"], window=14)
+                    .adx()
+                    .iloc[-1]
+                )
+            tags = ticker.get("tags") or []
+            return {
+                "symbol": symbol,
+                "bars": len(df),
+                "volume_days": min(n_days, 15),
+                "avg_volume": float(traded.iloc[:15].mean()),
+                "typical_volume": float(traded.iloc[:15].median()),
+                "avg_volume_90d": float(traded.mean()),
+                "rvol": round(float(traded.iloc[0] / week_avg), 2) if week_avg > 0 else 0.0,
+                "daily_range_pct": round(float(daily_range), 2),
+                "adx": round(adx, 2),
+                "trend": "up" if ha["close"].iloc[-1] > ema20.iloc[-1] else "down",
+                "oi_value_usd": float(ticker.get("oi_value_usd") or 0.0),
+                "min_order_usd": MIN_CONTRACTS * contract_value * price,
+                "kind": next((TOKEN_KINDS[t] for t in tags if t in TOKEN_KINDS), "crypto"),
+            }
+        except Exception as e:
+            logger.error(f"Error measuring {symbol}: {e}", exc_info=True)
+            self.failed.append(symbol)
             return None
+
+    def evaluate_candidate(
+        self, candidate: Dict[str, Any], ticker: Optional[Dict[str, Any]]
+    ) -> Optional[Dict[str, Any]]:
+        """Measure a new listing and check the entry filters. None if it cannot be judged yet."""
+        symbol = candidate["symbol"]
+        # Saved before any filter, so the open-interest history builds up on quiet days too
+        if ticker and ticker.get("oi_value_usd"):
+            self.update_oi_snapshots(symbol, float(ticker["oi_value_usd"]))
+
+        metrics = self.measure(symbol, ticker)
+        if not metrics or metrics["bars"] < 84:  # 7 days of 2h candles
+            return None
+
+        oi_growing, oi_days, oi_growth_rate = self.check_oi_growth(symbol, metrics["oi_value_usd"])
+        cfg = self.scanner_config
+        filters = {
+            "volume": metrics["avg_volume"] >= cfg.get("min_avg_volume_usd", 500000),
+            "rvol": metrics["rvol"] >= cfg.get("min_rvol", 2.0),
+            "adx": metrics["adx"] >= cfg.get("min_adx", 25),
+            "daily_range": metrics["daily_range_pct"] >= cfg.get("min_daily_range_pct", 8.0),
+            "oi_growth": oi_growing or oi_days >= cfg.get("min_oi_growth_days", 3),
+        }
+        return {
+            **metrics,
+            "product_id": candidate["product_id"],
+            "age_days": candidate["age_days"],
+            "consecutive_oi_days": oi_days,
+            "oi_growth_rate": oi_growth_rate,
+            "filters": filters,
+            "passes": all(filters.values()),
+        }
 
     def score_and_rank(self, candidates: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         """
         Rank the qualified candidates using percentile ranking.
-        Score = 0.4*Vol_Rank + 0.3*OI_Rank + 0.2*ADR_Rank + 0.1*ADX_Rank
+        Score = 0.4*Vol_Rank + 0.3*OI_Rank + 0.2*Daily_Range_Rank + 0.1*ADX_Rank
         """
         if not candidates:
             return []
@@ -379,15 +355,15 @@ class NewCoinScanner:
             return (series.rank(method="min", ascending=True) / len(series)).tolist()
 
         # Extract values for ranking
-        vols = [c["volume_24h"] for c in candidates]
+        vols = [c["avg_volume"] for c in candidates]
         oi_growths = [c["oi_growth_rate"] for c in candidates]
-        adrs = [c["adr_pct"] for c in candidates]
+        ranges = [c["daily_range_pct"] for c in candidates]
         adxs = [c["adx"] for c in candidates]
         
         # Calculate ranks (higher values are better, so ascending=True matches higher percentile)
         vol_ranks = get_ranks(vols)
         oi_ranks = get_ranks(oi_growths)
-        adr_ranks = get_ranks(adrs)
+        range_ranks = get_ranks(ranges)
         adx_ranks = get_ranks(adxs)
         
         ranked_candidates = []
@@ -395,7 +371,7 @@ class NewCoinScanner:
             score = (
                 0.4 * vol_ranks[i] +
                 0.3 * oi_ranks[i] +
-                0.2 * adr_ranks[i] +
+                0.2 * range_ranks[i] +
                 0.1 * adx_ranks[i]
             ) * 100.0
             
@@ -423,7 +399,6 @@ class NewCoinScanner:
                 state["monitored_coins"].append({
                     "symbol": symbol,
                     "date_added": today_str,
-                    "peak_volume": q["volume_24h"],
                     "peak_oi": q["oi_value_usd"],
                     "consecutive_low_adx_days": 0
                 })
@@ -432,171 +407,169 @@ class NewCoinScanner:
         state["last_run_date"] = today_str
         self._save_json(STATE_FILE, state)
 
-    def check_removal_criteria(self) -> List[Dict[str, Any]]:
+    def check_removal_criteria(self, tickers: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
         """
         Evaluate currently monitored coins in scanner_state.json against removal rules.
         Removes triggering coins from state and returns list of warnings.
         """
         state = self._load_json(STATE_FILE)
-        monitored = state.get("monitored_coins", [])
-        
-        if not monitored:
-            return []
-            
-        warnings_triggered = []
-        remaining_coins = []
-        
-        vol_min = self.scanner_config.get("removal_volume_min", 10000000)
-        oi_peak_ratio = self.scanner_config.get("removal_oi_pct_of_peak", 0.40)
-        atr_pct_min = self.scanner_config.get("removal_atr_pct_min", 3.0)
-        adx_min = self.scanner_config.get("removal_adx_min", 20)
-        adx_days_max = self.scanner_config.get("removal_adx_days", 30)
-        
-        for m in monitored:
-            symbol = m["symbol"]
-            remove = False
-            reasons = []
-            
-            try:
-                # 1. Fetch current ticker stats
-                ticker = self.client.get_ticker(symbol)
-                if not ticker:
-                    remaining_coins.append(m)  # Keep if network call fails
-                    continue
-                    
-                volume_24h = float(ticker.get("turnover_usd", ticker.get("volume", 0.0)))
-                current_price = float(ticker.get("close", ticker.get("mark_price", 0.0)))
-                current_oi = float(ticker.get("oi_value_usd", 0.0))
-                
-                # Update peaks in state dict
-                m["peak_volume"] = max(m.get("peak_volume", 0.0), volume_24h)
-                m["peak_oi"] = max(m.get("peak_oi", 0.0), current_oi)
-                
-                # Fetch recent candles (14 days of 2H candles)
-                end_time = int(time.time())
-                start_time = end_time - (14 * 24 * 3600)
-                
-                candles = self.client.get_historical_candles(
-                    symbol=symbol,
-                    resolution="2h",
-                    start=start_time,
-                    end=end_time
-                )
-                
-                if candles and len(candles) >= 14:
-                    df = pd.DataFrame(candles)
-                    if df["time"].iloc[0] > df["time"].iloc[-1]:
-                        df = df.iloc[::-1].reset_index(drop=True)
-                        
-                    ha = self.apply_heikin_ashi(df)
-                    atr14 = ta.volatility.average_true_range(ha["high"], ha["low"], ha["close"], window=14)
-                    adx14_ind = ta.trend.ADXIndicator(ha["high"], ha["low"], ha["close"], window=14)
-                    adx14 = adx14_ind.adx()
-                    
-                    last_atr = float(atr14.iloc[-1])
-                    last_adx = float(adx14.iloc[-1])
-                    atr_pct = float(last_atr / current_price * 100.0)
-                else:
-                    last_adx = 25.0
-                    atr_pct = 5.0
-                
-                # Rule 1: Volume drops below $10M
-                if volume_24h < vol_min:
-                    remove = True
-                    reasons.append(f"Volume < ${vol_min/1e6:.1f}M (Current: ${volume_24h/1e6:.2f}M)")
-                    
-                # Rule 2: OI drops below 40% of peak OI
-                peak_oi = m["peak_oi"]
-                if peak_oi > 0 and (current_oi / peak_oi) < oi_peak_ratio:
-                    remove = True
-                    reasons.append(f"OI < {oi_peak_ratio*100:.0f}% of peak (Current: ${current_oi/1e6:.2f}M vs Peak: ${peak_oi/1e6:.2f}M)")
-                    
-                # Rule 3: ATR% drops below 3%
-                if atr_pct < atr_pct_min:
-                    remove = True
-                    reasons.append(f"Volatility ATR% < {atr_pct_min:.1f}% (Current: {atr_pct:.2f}%)")
-                    
-                # Rule 4: ADX < 20 for 30 consecutive days
-                if last_adx < adx_min:
-                    # Each day has 12 candles on 2H resolution.
-                    # Since we scan daily, we increment the counter by 1.
-                    m["consecutive_low_adx_days"] = m.get("consecutive_low_adx_days", 0) + 1
-                else:
-                    m["consecutive_low_adx_days"] = 0
-                    
-                if m["consecutive_low_adx_days"] >= adx_days_max:
-                    remove = True
-                    reasons.append(f"ADX < {adx_min} for {adx_days_max} consecutive days")
-                    
-                if remove:
-                    warnings_triggered.append({
-                        "symbol": symbol,
-                        "reasons": reasons,
-                        "volume_24h": volume_24h,
-                        "oi_value_usd": current_oi,
-                        "peak_oi": peak_oi,
-                        "adx": last_adx,
-                        "atr_pct": atr_pct
-                    })
-                    logger.info(f"Monitored coin {symbol} triggered removal criteria: {reasons}")
-                else:
-                    remaining_coins.append(m)
-                    
-            except Exception as e:
-                logger.error(f"Error checking removal criteria for {symbol}: {e}", exc_info=True)
-                remaining_coins.append(m)  # Keep on error to prevent losing state
-                
-        # Save updated monitored list (removing triggered ones)
-        state["monitored_coins"] = remaining_coins
-        self._save_json(STATE_FILE, state)
-        
-        return warnings_triggered
+        cfg = self.scanner_config
+        vol_min = cfg.get("removal_avg_volume_usd", 250000)
+        oi_ratio = cfg.get("removal_oi_pct_of_peak", 0.40)
+        range_min = cfg.get("removal_daily_range_pct_min", 3.0)
+        adx_min = cfg.get("removal_adx_min", 20)
+        adx_days = cfg.get("removal_adx_days", 30)
 
-    def run_daily_scan(self) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+        warnings, remaining = [], []
+        for m in state.get("monitored_coins", []):
+            time.sleep(REQUEST_GAP_SEC)
+            now = self.measure(m["symbol"], tickers.get(m["symbol"]))
+            if not now:
+                remaining.append(m)  # keep the coin if it could not be checked
+                continue
+
+            oi = now["oi_value_usd"]
+            m["peak_oi"] = max(m.get("peak_oi", 0.0), oi)
+            low_days = m.get("consecutive_low_adx_days", 0) + 1 if now["adx"] < adx_min else 0
+            m["consecutive_low_adx_days"] = low_days
+
+            reasons = []
+            if now["avg_volume"] < vol_min:
+                reasons.append(f"Average volume below {usd(vol_min)} a day")
+            if m["peak_oi"] > 0 and oi / m["peak_oi"] < oi_ratio:
+                reasons.append(f"Open interest below {oi_ratio:.0%} of its peak")
+            if now["daily_range_pct"] < range_min:
+                reasons.append(f"Daily range below {range_min:g}%")
+            if low_days >= adx_days:
+                reasons.append(f"ADX below {adx_min} for {adx_days} days")
+
+            if reasons:
+                warnings.append({**now, "reasons": reasons, "peak_oi": m["peak_oi"]})
+                logger.info(f"Monitored coin {m['symbol']} triggered removal criteria: {reasons}")
+            else:
+                remaining.append(m)
+
+        state["monitored_coins"] = remaining
+        self._save_json(STATE_FILE, state)
+        return warnings
+
+    def live_coins(self) -> List[str]:
+        """Symbols the bot trades: every strategy under multi_coin in settings.yaml."""
+        strategies = self.config.settings.get("multi_coin", {}).values()
+        return list(
+            dict.fromkeys(
+                c["symbol"]
+                for s in strategies
+                if isinstance(s, dict)
+                for c in s.get("symbols") or []
+            )
+        )
+
+    def check_live_coins(self, tickers: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
         """
-        Main execution path:
-        1. Fetch candidates and evaluate entry criteria.
-        2. Score & rank qualified new coins.
-        3. Save qualified coins to monitored state.
-        4. Evaluate existing monitored coins against removal criteria.
-        Returns: (qualified_coins, removal_warnings)
+        Coins the bot trades whose typical (median) daily volume of 15 days is too low.
+        Returns only the coins that became thin since the last scan; the weekly summary lists all.
+        """
+        state = self._load_json(STATE_FILE)
+        before = state.get("thin_live_coins", [])
+        limit = self.scanner_config.get("live_min_typical_volume_usd", 200000)
+        thin, new = [], []
+        for symbol in self.live_coins():
+            time.sleep(REQUEST_GAP_SEC)
+            now = self.measure(symbol, tickers.get(symbol))
+            if now is None:
+                if symbol in before:
+                    thin.append(symbol)  # unknown today: keep the last known status
+            elif now["typical_volume"] < limit:
+                thin.append(symbol)
+                if symbol not in before:
+                    new.append({**now, "limit": limit})
+        state["thin_live_coins"] = thin
+        self._save_json(STATE_FILE, state)
+        return new
+
+    def margin_cap(self) -> Optional[float]:
+        """Largest margin the bot uses for one trade, or None if the wallet cannot be read."""
+        try:
+            risk = self.config.risk_management
+            wallet = find_balance(self.client.get_wallet_balance(), risk.settlement_asset)
+            cap = float(wallet["balance"]) * risk.fractional_margin_cap
+            return min(cap, risk.max_margin_usd) if risk.max_margin_usd else cap
+        except Exception as e:
+            logger.warning(f"Scanner could not read the wallet for the margin cap: {e}")
+            return None
+
+    def weekly_summary(self, checked: int) -> Optional[Dict[str, Any]]:
+        """Count this scan; every 7 days (and after the first scan) return the totals and reset."""
+        state = self._load_json(STATE_FILE)
+        week = state.get("week", {"scans": 0, "checked": 0, "failed": {}})
+        week["scans"] += 1
+        week["checked"] += checked
+        for name in self.failed:
+            week["failed"][name] = week["failed"].get(name, 0) + 1
+
+        today = datetime.now(timezone.utc).date()
+        last = state.get("last_summary_date")
+        due = not last or (today - datetime.strptime(last, "%Y-%m-%d").date()).days >= 7
+        summary = None
+        if due:
+            summary = {
+                **week,
+                "monitored": [m["symbol"] for m in state.get("monitored_coins", [])],
+                "thin": state.get("thin_live_coins", []),
+            }
+            state["last_summary_date"] = today.isoformat()
+            state.pop("week", None)
+        else:
+            state["week"] = week
+        state["last_run_date"] = today.isoformat()
+        self._save_json(STATE_FILE, state)
+        return summary
+
+    def run_daily_scan(self) -> Dict[str, Any]:
+        """
+        Check new listings, the coins found earlier and the coins the bot trades.
+
+        Returns:
+            Dict with "qualified", "removals", "thin" (lists) and "summary" (weekly, else None).
         """
         logger.info("Executing New Coin Scanner Daily run...")
-        
-        # 1. Check entry criteria
-        candidates = self.fetch_candidates()
-        qualified = []
-        
-        for c in candidates:
-            # Politeness delay to prevent rate limit starvation
-            time.sleep(2.0)
-            
-            metrics = self.evaluate_candidate(c)
-            if metrics and metrics["passes"]:
-                qualified.append(metrics)
-                
-        # Rank qualified coins
-        ranked_qualified = self.score_and_rank(qualified)
-        
-        # Limit to top N
-        top_n = self.scanner_config.get("top_n_coins", 3)
-        top_qualified = ranked_qualified[:top_n]
-        
-        # Save newly qualified ones to state
-        if top_qualified:
-            self.save_monitored_coins(top_qualified)
-            
-        # 2. Check removal criteria
-        removal_warnings = self.check_removal_criteria()
-        
-        # Update last run date
-        state = self._load_json(STATE_FILE)
-        state["last_run_date"] = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-        self._save_json(STATE_FILE, state)
-        
-        return top_qualified, removal_warnings
+        self.failed = []
+        tickers = self.fetch_tickers()
+        qualified: List[Dict[str, Any]] = []
+        removals: List[Dict[str, Any]] = []
+        thin: List[Dict[str, Any]] = []
+        checked = 0
 
-    def run_startup_check_if_needed(self) -> Optional[Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]]:
+        if tickers:
+            known = {m["symbol"] for m in self._load_json(STATE_FILE).get("monitored_coins", [])}
+            known.update(self.live_coins())
+            removals = self.check_removal_criteria(tickers)
+
+            for c in self.fetch_candidates():
+                time.sleep(REQUEST_GAP_SEC)
+                checked += 1
+                metrics = self.evaluate_candidate(c, tickers.get(c["symbol"]))
+                # One alert per coin: not again every day, and not for a coin already traded
+                if metrics and metrics["passes"] and c["symbol"] not in known:
+                    qualified.append(metrics)
+            qualified = self.score_and_rank(qualified)[: self.scanner_config.get("top_n_coins", 3)]
+            if qualified:
+                cap = self.margin_cap()
+                for q in qualified:
+                    q["margin_cap"] = cap
+                self.save_monitored_coins(qualified)
+
+            thin = self.check_live_coins(tickers)
+
+        return {
+            "qualified": qualified,
+            "removals": removals,
+            "thin": thin,
+            "summary": self.weekly_summary(checked),
+        }
+
+    def run_startup_check_if_needed(self) -> Optional[Dict[str, Any]]:
         """Run daily scan on startup if not already run today."""
         state = self._load_json(STATE_FILE)
         last_run = state.get("last_run_date")
