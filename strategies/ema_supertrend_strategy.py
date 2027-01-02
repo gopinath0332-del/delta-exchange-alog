@@ -1,4 +1,4 @@
-"""EMA + Supertrend, long and short, no stop (live on ENAUSD 2h and SUIUSD 4h).
+"""EMA + Supertrend, long and short, no stop. Not live since 2027-01-02 (was ENAUSD 2h and SUIUSD 4h).
 
 Port of pine/crude-oil-mini-EMA-Supertrend.pine with the user's settings (Supertrend 10/13, target 5.5 ATR).
 Entry:   on two closed candles in a row the close is beyond EMA 200, Supertrend and EMA 20/50 agree

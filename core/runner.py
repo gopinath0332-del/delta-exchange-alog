@@ -921,6 +921,8 @@ def run_strategy_terminal(
                     dashboard_lines.append(f"   Price:      ${closes.iloc[-1]:,.{p_decimals}f}")
                     dashboard_lines.append(f"   Upper Ch ({getattr(strategy, 'enter_period', 20)}): ${strategy.last_upper_channel:.{p_decimals}f}")
                     dashboard_lines.append(f"   Lower Ch ({getattr(strategy, 'exit_period', 10)}):  ${strategy.last_lower_channel:.{p_decimals}f}")
+                    short_exit_period = getattr(strategy, 'short_exit_period', 20)
+                    dashboard_lines.append(f"   Short Exit ({short_exit_period}): ${df['high'].tail(short_exit_period).max():.{p_decimals}f}")
                     dashboard_lines.append(f"   ATR ({getattr(strategy, 'atr_period', 16)}):     {strategy.last_atr:.4f}")
                     if getattr(strategy, 'tp_level', None):
                         dashboard_lines.append(f"   TP Level:   ${strategy.tp_level:,.{p_decimals}f}")

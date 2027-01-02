@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Donchian backtest: long 9/9, short 9/20</title>
+<style>
+:root{color-scheme:light;--page:#f9f9f9;--card:#fff;--ink:#191919;--muted:#666;--grid:#e7e7e7;--axis:#c2c2c2;--up:#257de0;--down:#ec4647;--wash:#257de01a;--dwash:#ec46471a;--good:#006c10;--bad:#b3261e;--ring:rgba(11,11,11,.1)}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--page:#0b0b0b;--card:#191919;--ink:#efefef;--muted:#9c9c9c;--grid:#303030;--axis:#474747;--up:#338ced;--down:#eb6263;--wash:#338ced26;--dwash:#eb626326;--good:#53c556;--bad:#ff8a80;--ring:rgba(255,255,255,.1)}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1000px;margin:0 auto;padding:32px 16px 64px}
+h1{font-size:28px;line-height:1.2;margin:0 0 8px}h2{font-size:20px;margin:40px 0 8px}h3{font-size:16px;margin:0 0 2px}
+p{margin:0 0 12px;max-width:72ch}.sub{color:var(--muted);font-size:14px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:24px 0}
+.tile,.card{background:var(--card);border:1px solid var(--ring);border-radius:8px;padding:16px}
+.tile b{display:block;font-size:26px;line-height:1.2;font-weight:600}.tile span{color:var(--muted);font-size:14px}
+.card{margin:12px 0}.warn{border-left:4px solid var(--down)}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:7px 10px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--grid);font-variant-numeric:tabular-nums}
+th{color:var(--muted);font-weight:500}th:first-child,td:first-child{text-align:left}tr:last-child td{border-bottom:0}
+.wrap td:last-child,.wrap th:last-child{white-space:normal;text-align:left}
+.g{color:var(--good)}.b{color:var(--bad)}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px}.two{align-items:start}.two .card{margin:0;min-width:0}
+svg{display:block;width:100%;height:auto;overflow:visible}svg text{fill:var(--muted);font-size:12px}svg .v{fill:var(--ink)}
+svg [tabindex]:focus{outline:none}svg [tabindex]:focus rect.m,svg [tabindex]:hover rect.m{opacity:.75}svg [tabindex]:focus-visible rect.h{stroke:var(--ink);stroke-width:1.5}
+#tip{position:fixed;pointer-events:none;background:var(--card);border:1px solid var(--axis);border-radius:6px;padding:6px 10px;font-size:13px;box-shadow:0 2px 8px rgba(0,0,0,.15);opacity:0;z-index:9}
+#tip b{display:block}#tip span{color:var(--muted)}
+ul{padding-left:20px;max-width:72ch}
+@media (max-width:600px){th,td{padding:7px 6px}td:first-child{white-space:normal;min-width:84px}.card{padding:12px}}
+@media print{.card,.tile{break-inside:avoid}}
+</style>
+</head>
+<body>
+<main>
+<h1>Donchian backtest: long 9/9, short 9/20</h1>
+<p class="sub">Ten live coins, 25 December 2025 to 25 December 2026. Example wallet of $1,000. Fees, slippage, funding and the 5% of volume limit are included.</p>
+<div class="tiles" id="tiles"></div>
+<div class="card warn" id="lead"></div>
+
+<h2>Wallet over the year</h2>
+<div class="card"><h3>Wallet value, $</h3><div class="sub">After each closed trade</div><div id="equity"></div></div>
+<div class="card"><h3>Fall from the last peak, %</h3><div class="sub">Closed trades only; dips inside open trades are not shown</div><div id="fall"></div></div>
+
+<h2>Results in detail</h2>
+<div class="card scroll" id="runs"></div>
+<div class="two"><div class="card scroll" id="sides"></div><div class="card scroll" id="shape"></div></div>
+
+<h2>Where the money came from</h2>
+<div class="card"><h3>Profit by exit type, $</h3><div class="sub">Longs and shorts together</div><div id="exitbars"></div></div>
+<div class="card scroll" id="exits"></div>
+
+<h2>Month by month</h2>
+<div class="card"><h3>Result by entry month, % of wallet</h3><div class="sub">Sum of each trade's result as a share of the wallet when it was opened, so a growing wallet does not distort it</div><div id="monthbars"></div></div>
+<div class="card scroll" id="months"></div>
+
+<h2>Coin by coin</h2>
+<div class="card"><h3>Profit by coin, $</h3><div id="coinbars"></div></div>
+<div class="card scroll" id="coins"></div>
+
+<h2>How sensitive is it?</h2>
+<div class="card scroll" id="sens"></div>
+
+<h2>Unseen data: coins not picked with hindsight</h2>
+<p>100 portfolios of ten random coins for each year, chosen only on trading volume before that year, with the same rules and costs.</p>
+<div class="two" id="hist"></div>
+<div class="card scroll" id="random"></div>
+<div class="card scroll" id="all"></div>
+<div class="card scroll"><h3>Top 10 of all 286 coins, each traded alone since January 2025</h3><div class="sub">Picked after the test, so this list is hindsight</div><div id="top"></div></div>
+
+<h2>Pass marks</h2>
+<div class="card scroll" id="marks"></div>
+
+<h2>Rules tested</h2>
+<div class="card scroll wrap" id="rules"></div>
+
+<h2>Limits</h2>
+<ul>
+<li>The live coins and the 9/9, 9/20 bands were both chosen using this same year, so the live-coin results look better than they should.</li>
+<li>One year of data, mostly a falling market, which helps shorts.</li>
+<li>Worst falls count closed trades only. The real dips would be deeper.</li>
+<li>The live bot has no volume limit, so its orders in thin coins could be larger and fill at worse prices.</li>
+<li>The bot checks the partial target at intervals, while the backtest counts any touch.</li>
+<li>About 642 variants have been tried, so some would look good by luck.</li>
+</ul>
+<p>This report shows the evidence. Whether to trade it is your decision.</p>
+</main>
+<div id="tip" role="status"></div>
+<script>
+const D=/*DATA*/null;
+const $=id=>document.getElementById(id),IN=(x,d=0)=>Math.abs(x).toLocaleString('en-IN',{minimumFractionDigits:d,maximumFractionDigits:d});
+const sg=(x,s)=>(/[1-9]/.test(s)?(x<0?'-':'+'):'');
+const usd=x=>{const s=IN(x);return sg(x,s)+'$'+s},usd0=x=>(x<0?'-':'')+'$'+IN(x),pct=(x,d=0)=>{const s=IN(x,d);return sg(x,s)+s+'%'},p0=(x,d=1)=>IN(x,d)+'%',num=x=>IN(x);
+const el=(t,a={},txt)=>{const e=document.createElement(t);for(const k in a)e.setAttribute(k,a[k]);if(txt!=null)e.textContent=txt;return e};
+const sv=(t,a={},txt)=>{const e=document.createElementNS('http://www.w3.org/2000/svg',t);for(const k in a)e.setAttribute(k,a[k]);if(txt!=null)e.textContent=txt;return e};
+const coin=s=>s.replace(/USD$/,'');
+const mon=m=>new Date(m+'-15').toLocaleString('en-IN',{month:'short',year:'2-digit',timeZone:'UTC'});
+const day=t=>new Date(t*1000).toLocaleString('en-IN',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});
+
+function table(id,head,rows){const t=el('table'),h=el('tr');head.forEach(x=>h.append(el('th',{scope:'col'},x)));const H=el('thead');H.append(h);const B=el('tbody');
+ rows.forEach(r=>{const tr=el('tr');r.forEach(c=>{const signed=typeof c==='string'&&/^[+-][$\d]/.test(c);tr.append(el('td',signed?{class:c[0]==='-'?'b':'g'}:{},c))});B.append(tr)});t.append(H,B);$(id).append(t)}
+const tip=$('tip');
+function show(e,v,l){tip.replaceChildren(el('b',{},v),el('span',{},l));const r=e.currentTarget.getBoundingClientRect(),x=e.clientX??r.x+r.width/2,y=e.clientY??r.y;
+ tip.style.left=Math.max(4,Math.min(innerWidth-tip.offsetWidth-8,x+12))+'px';tip.style.top=Math.max(4,y-tip.offsetHeight-10)+'px';tip.style.opacity=1}
+const hide=()=>tip.style.opacity=0;
+function hover(g,v,l){g.setAttribute('tabindex',0);g.setAttribute('role','img');g.setAttribute('aria-label',l+': '+v);['pointermove','focus'].forEach(k=>g.addEventListener(k,e=>show(e,v,l)));['pointerleave','blur'].forEach(k=>g.addEventListener(k,hide))}
+function ticks(a,b,n){const raw=(b-a)/n,p=10**Math.floor(Math.log10(raw)),s=[1,2,2.5,5,10].map(k=>k*p).find(k=>k>=raw),o=[];for(let v=Math.ceil(a/s)*s;v<=b+1e-9;v+=s)o.push(v);return o}
+
+function line(id,pts,fmt,color,wash,lo,hi,mark){const box=$(id),W=Math.max(300,box.clientWidth),H=W<500?220:280,L=56,R=W<500?12:20,T=16,Bm=28;
+ const x0=pts[0][0],x1=pts.at(-1)[0],X=t=>L+(t-x0)/(x1-x0)*(W-L-R),Y=v=>T+(hi-v)/(hi-lo)*(H-T-Bm);
+ const s=sv('svg',{viewBox:`0 0 ${W} ${H}`,role:'img','aria-label':box.previousElementSibling?.previousElementSibling?.textContent||id});
+ ticks(lo,hi,5).forEach(v=>{s.append(sv('line',{x1:L,x2:W-R,y1:Y(v),y2:Y(v),stroke:v===0?'var(--axis)':'var(--grid)'}),sv('text',{x:L-8,y:Y(v)+4,'text-anchor':'end'},fmt(v)))});
+ const step=W<500?3:2;for(let m=0;m<12;m+=step){const t=Date.UTC(2026,m,1)/1000;if(t>=x0&&t<=x1)s.append(sv('text',{x:X(t),y:H-8,'text-anchor':m?'middle':'start'},new Date(t*1000).toLocaleString('en-IN',{month:'short',timeZone:'UTC'})+(m?'':' 2026')))}
+ const d=pts.map((p,i)=>(i?'L':'M')+X(p[0]).toFixed(1)+' '+Y(p[1]).toFixed(1)).join('');
+ s.append(sv('path',{d:d+`L${X(x1)} ${Y(0)}L${X(x0)} ${Y(0)}Z`,fill:wash}),sv('path',{d,fill:'none',stroke:color,'stroke-width':2,'stroke-linejoin':'round','stroke-linecap':'round'}));
+ const [mx,mv,anchor,dy]=mark;s.append(sv('circle',{cx:X(mx),cy:Y(mv),r:5,fill:color,stroke:'var(--card)','stroke-width':2}),sv('text',{x:X(mx)+(anchor==='end'?-10:10),y:Y(mv)+dy,'text-anchor':anchor,class:'v'},fmt(mv)));
+ const c=sv('line',{y1:T,y2:H-Bm,stroke:'var(--axis)',opacity:0}),dot=sv('circle',{r:4,fill:color,stroke:'var(--card)','stroke-width':2,opacity:0}),hit=sv('rect',{x:L,y:0,width:W-L-R,height:H,fill:'transparent',tabindex:0,'aria-label':'Use the left and right arrow keys to read values'});let at=pts.length-1;
+ const go=(e,i)=>{at=Math.max(0,Math.min(pts.length-1,i));const p=pts[at],x=X(p[0]);c.setAttribute('x1',x);c.setAttribute('x2',x);dot.setAttribute('cx',x);dot.setAttribute('cy',Y(p[1]));c.setAttribute('opacity',1);dot.setAttribute('opacity',1);const r=s.getBoundingClientRect(),k=r.width/W;show({currentTarget:hit,clientX:r.x+x*k,clientY:r.y+Y(p[1])*k},fmt(p[1]),day(p[0]))};
+ const off=()=>{hide();c.setAttribute('opacity',0);dot.setAttribute('opacity',0)};
+ hit.addEventListener('pointermove',e=>{const r=s.getBoundingClientRect(),t=x0+((e.clientX-r.x)*W/r.width-L)/(W-L-R)*(x1-x0);let a=0,b=pts.length-1;while(a<b){const m=(a+b)>>1;pts[m][0]<t?a=m+1:b=m}go(e,a)});
+ hit.addEventListener('focus',e=>go(e,at));hit.addEventListener('keydown',e=>{const k={ArrowLeft:-10,ArrowRight:10}[e.key];if(k){e.preventDefault();go(e,at+k)}});['pointerleave','blur'].forEach(k=>hit.addEventListener(k,off));
+ s.append(c,dot,hit);box.append(s)}
+
+function hbars(id,rows,fmt){const box=$(id),W=Math.max(300,box.clientWidth),rh=32,L=W<500?96:130,pad=62,H=rows.length*rh+4,lo=Math.min(0,...rows.map(r=>r[1])),hi=Math.max(0,...rows.map(r=>r[1]));
+ const a=L+(lo<0?pad:0),X=v=>a+(v-lo)/(hi-lo)*(W-a-pad),s=sv('svg',{viewBox:`0 0 ${W} ${H}`});
+ rows.forEach(([n,v],i)=>{const y=i*rh+7,g=sv('g'),z=X(0),w=Math.max(1,Math.abs(X(v)-z)),r=Math.min(4,w),q=v<0?-1:1;
+  g.append(sv('rect',{class:'h',x:0,y:i*rh,width:W,height:rh,fill:'transparent'}),bar(`M${z} ${y}h${q*(w-r)}q${q*r} 0 ${q*r} ${r}v${18-2*r}q0 ${r} ${-q*r} ${r}h${-q*(w-r)}z`,v),sv('text',{x:0,y:y+13,class:'v'},n),sv('text',{x:X(v)+q*8,y:y+13,'text-anchor':v<0?'end':'start',class:'v'},fmt(v)));hover(g,fmt(v),n);s.append(g)});
+ s.append(sv('line',{x1:X(0),x2:X(0),y1:0,y2:H,stroke:'var(--axis)'}));box.append(s)}
+const bar=(d,v)=>sv('path',{class:'m',d,fill:v<0?'var(--down)':'var(--up)'});
+function cols(box,rows,fmt,o={}){const W=Math.max(280,box.clientWidth),H=o.h||240,L=44,T=20,B=28,lo=Math.min(0,...rows.map(r=>r[1])),hi=Math.max(o.max||0,...rows.map(r=>r[1])),pad=lo<0?(hi-lo)*.08:0,Y=v=>T+(hi-v)/(hi-lo+pad)*(H-T-B),bw=(W-L)/rows.length,s=sv('svg',{viewBox:`0 0 ${W} ${H}`}),w=Math.min(24,bw-2);
+ ticks(lo-pad,hi,4).forEach(v=>s.append(sv('line',{x1:L,x2:W,y1:Y(v),y2:Y(v),stroke:'var(--grid)'}),sv('text',{x:L-8,y:Y(v)+4,'text-anchor':'end'},fmt(v))));
+ const best=rows.reduce((m,r,i)=>r[1]>rows[m][1]?i:m,0),worst=rows.reduce((m,r,i)=>r[1]<rows[m][1]?i:m,0);
+ rows.forEach(([n,v,c],i)=>{const g=sv('g'),x=L+i*bw+(bw-w)/2,h=Math.abs(Y(v)-Y(0)),r=Math.min(4,h,w/2),q=v<0?1:-1;g.append(sv('rect',{class:'h',x:L+i*bw,y:0,width:bw,height:H-B,fill:'transparent'}));
+  if(h)g.append(bar(`M${x} ${Y(0)}v${q*(h-r)}q0 ${q*r} ${r} ${q*r}h${w-2*r}q${r} 0 ${r} ${-q*r}v${-q*(h-r)}z`,c??v));
+  if(i===best||(i===worst&&v<0))g.append(sv('text',{x:x+w/2,y:Y(v)+(v<0?15:-6),'text-anchor':'middle',class:'v'},fmt(v)));hover(g,o.tip?o.tip(v):fmt(v),n);s.append(g);
+  if(!(i%(o.every||(bw<46?Math.ceil(46/bw):1))))s.append(sv('text',{x:L+i*bw+bw/2,y:H-8,'text-anchor':'middle'},o.short?o.short(n):n))});
+ s.append(sv('line',{x1:L,x2:W,y1:Y(0),y2:Y(0),stroke:'var(--axis)'}));box.append(s)}
+
+const y=D.runs.YEAR,a=D.runs['FIRST HALF'],b=D.runs['SECOND HALF'],R=k=>D.random.filter(r=>r.year===k),avg=(r,k)=>r.reduce((s,x)=>s+x[k],0)/r.length,r5=R(2025),r6=R(2026);
+[[pct(y.ret),`Return: $1,000 became ${usd0(1000+y.profit)}`],[p0(y.fall),'Worst fall'],[num(y.trades),'Trades'],[p0(y.won),'Win rate'],[y.pf.toFixed(2),'Profit factor'],[y.t.toFixed(2),'t score by month (bar 3.8)']].forEach(([v,l])=>{const t=el('div',{class:'tile'});t.append(el('b',{},v),el('span',{},l));$('tiles').append(t)});
+$('lead').append(el('b',{},'On coins not picked with hindsight, the same rules lost money. '),`Random ten-coin portfolios lost ${p0(-avg(r5,'ret'),0)} on average in 2025 and ${p0(-avg(r6,'ret'),0)} in 2026, and ${[...r5,...r6].filter(r=>r.ret>0).length} of 200 ended in profit. The result above depends heavily on which coins are traded.`);
+
+const runs=[y,a,b],row=(n,f)=>[n,...runs.map(f)];
+table('runs',['','Year','First half','Second half'],[row('Profit after costs',r=>usd(r.profit)),row('Return',r=>pct(r.ret)),row('Worst fall',r=>p0(r.fall)),row('Trades',r=>num(r.trades)),row('Win rate',r=>p0(r.won)),row('Average trade, % of wallet',r=>pct(r.avg,3)),row('Profit factor',r=>r.pf.toFixed(2)),row('Without the best 2 trades',r=>usd(r.best2)),row('t score, by entry month (bar 3.8)',r=>r.t.toFixed(2)),row('t score, each trade alone',r=>r.t_trade.toFixed(2))]);
+$('runs').append(el('div',{class:'sub'},'Each half starts again with $1,000. The halves split on 1 July 2026.'));
+const S={LONG:'Longs',SHORT:'Shorts'};table('sides',['Side','Trades','Win rate','Avg trade','Profit'],D.sides.map(s=>[S[s.side],num(s.trades),p0(s.won,0),pct(s.avg,3),usd(s.profit)]));
+const h=D.shape,dd=s=>new Date(s.replace(' ','T')+'Z').toLocaleString('en-IN',{day:'numeric',month:'short',timeZone:'UTC'});
+table('shape',['Typical trades',''],[['Average win',`${usd(h.win)} (${pct(h.win_pct,2)})`],['Average loss',`${usd(h.loss)} (${pct(h.loss_pct,2)})`],['Best trade, % of wallet',pct(h.best,1)],['Worst trade, % of wallet',pct(h.worst,1)],['Hours held, wins / losses (median)',`${num(h.win_h)} / ${num(h.loss_h)}`],['Longest losing run',num(h.run)+' trades'],['Deepest fall',`${dd(D.fall[0])} to ${dd(D.fall[1])}`],['Recovered by',D.fall[2]?dd(D.fall[2]):'Not yet'],['Entries reduced by the volume limit',num(h.cut)]]);
+
+const E={'TRAIL STOP':'ATR trailing stop','PARTIAL':'Partial (half)','CHANNEL EXIT':'Channel exit','FIXED SL':'Fixed stop','CLOSED':'Open at the end'},ex=(w,s)=>D.exits.find(e=>e.why===w&&e.side===s)||{exits:0,total:0};
+table('exits',['Exit','Long exits','Long total','Short exits','Short total'],Object.keys(E).map(w=>[E[w],num(ex(w,'LONG').exits),usd(ex(w,'LONG').total),num(ex(w,'SHORT').exits),usd(ex(w,'SHORT').total)]));
+table('months',['Month of entry','Trades','Win rate','% of wallet','Profit'],D.months.map(m=>[mon(m.month),num(m.trades),m.won,pct(m.pct,1),usd(m.profit)]));$('months').append(el('div',{class:'sub'},'December 2025 starts on the 25th; December 2026 ends on the 25th.'));
+const C=['Coin','Timeframe','Trades','Win rate','Avg trade','Profit','Without best 2'],cr=c=>[coin(c.symbol),c.tf,num(c.trades),c.won,usd(c.avg),usd(c.profit),usd(c.without_best_2)];
+table('coins',C,D.coins.map(cr));table('top',C,D.top.map(cr));
+table('sens',['Change','Return','Worst fall'],[['As tested',pct(y.ret),p0(y.fall)],...D.sens.map(s=>[s[0],pct(s[1]),p0(s[2])])]);
+
+const panels=[[2025,r5],[2026,r6]].map(([yr,r])=>{const c=el('div',{class:'card'});c.append(el('h3',{},`${yr}: number of portfolios by return`),el('div',{class:'sub'},'Return in steps of 10 points'));const d=el('div');c.append(d);$('hist').append(c);
+ const B=[];for(let v=-100;v<10;v+=10)B.push([`${v}% to ${v+10}%`,r.filter(x=>x.ret>=v&&x.ret<v+10).length,v]);const out=r.filter(x=>x.ret>=10).length;if(out)B.push(['10% or more',out,10]);return[d,B]});
+const ra=(n,f)=>[n,f(r5),f(r6)];table('random',['Average of 100 random portfolios','2025','2026'],[ra('Return',r=>pct(avg(r,'ret'))),ra('Best portfolio',r=>pct(Math.max(...r.map(x=>x.ret)))),ra('Worst fall',r=>p0(avg(r,'fall'),0)),ra('Average trade, % of wallet',r=>pct(avg(r,'avg'),3)),ra('Win rate',r=>p0(avg(r,'won'))),ra('Trades',r=>num(avg(r,'trades'))),ra('Portfolios in profit',r=>r.filter(x=>x.ret>0).length+' of '+r.length)]);
+table('all',['All 286 coins, each alone',...D.all.map(x=>x.tf)],[['Trades',...D.all.map(x=>num(x.trades))],['Average trade, % of wallet',...D.all.map(x=>pct(x.avg,3))],['Win rate',...D.all.map(x=>p0(x.won))],['t score',...D.all.map(x=>x.t.toFixed(2))],['Coins in profit',...D.all.map(x=>p0(x.profitable,0))]]);
+const M=(n,ok,v)=>[n,ok?'✓ Met':'✕ Missed',v];
+table('marks',['Mark','Result','Number'],[M('Live coins: average trade above zero',y.avg>0,pct(y.avg,3)),M('Live coins: t score by month at least 3.8',y.t>=3.8,y.t.toFixed(2)),M('Live coins: profit in both halves',a.ret>0&&b.ret>0,`${pct(a.ret)} and ${pct(b.ret)}`),M('Live coins: profit without the best 2 trades',y.best2>0,usd(y.best2)),M('Random coins: profit on average in both years',avg(r5,'ret')>0&&avg(r6,'ret')>0,`${pct(avg(r5,'ret'))} and ${pct(avg(r6,'ret'))}`)]);
+table('rules',['Part','Rule'],[['Candles','Signals on Heikin Ashi candles, 1h and 2h; fills at real prices'],['Long entry','Close at or above the 9-candle high, and above the 100 EMA'],['Long exit','Close at or below the 9-candle low'],['Short entry','Close at or below the 9-candle low, and below the 100 EMA'],['Short exit','Close at or above the 20-candle high'],['Trailing stop','2 × ATR(16), on the real candle close'],['Partial exit','Half out at 6 × ATR'],['Fixed stop','25% of margin, a 5% price move at 5x'],['Position size','1.5% risk a trade, at most 7% of the wallet as margin'],['Costs','0.05% fee and 0.10% slippage a side, more for large orders, plus funding'],['Volume limit','At most 5% of average volume per candle']]);
+
+function draw(){hide();['equity','fall','exitbars','monthbars','coinbars'].forEach(i=>$(i).replaceChildren());panels.forEach(q=>q[0].replaceChildren());
+hbars('exitbars',Object.keys(E).map(w=>[E[w],ex(w,'LONG').total+ex(w,'SHORT').total]).sort((p,q)=>q[1]-p[1]),usd);
+cols($('monthbars'),D.months.map(m=>[mon(m.month),m.pct]),v=>pct(v),{tip:v=>pct(v,1)});
+hbars('coinbars',D.coins.map(c=>[coin(c.symbol),c.profit]),usd);
+panels.forEach(([d,B])=>{cols(d,B.map(x=>[x[0],x[1],x[2]<0?-1:1]),v=>num(v),{h:200,every:2,max:Math.max(...panels.flatMap(q=>q[1].map(x=>x[1]))),short:n=>n.split(' ')[0]})});
+const w=D.wallet,e=[[w[0][0]-3600,1000],...w];let pk=0;const f=e.map(([t,v])=>{pk=Math.max(pk,v);return[t,-(1-v/pk)*100]}),low=f.reduce((m,p)=>p[1]<m[1]?p:m),top=Math.max(...e.map(p=>p[1]));
+ line('equity',e,usd0,'var(--up)','var(--wash)',0,top*1.06,[...e.at(-1),'end',-10]);line('fall',f,v=>pct(v,Number.isInteger(v)?0:1),'var(--down)','var(--dwash)',low[1]*1.1,0,[...low,'start',4])}
+draw();let wide=innerWidth;addEventListener('resize',()=>{if(innerWidth!==wide){wide=innerWidth;draw()}});
+</script>
+</body>
+</html>
