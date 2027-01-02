@@ -1387,55 +1387,73 @@ def _get_seconds_until_next_10am() -> float:
     return (target - now).total_seconds()
 
 
-def _send_scanner_discord_messages(notifier: "NotificationManager", qualified: list, warnings: list):
-    """Format and send Discord embeds for new coin selections and removal alerts."""
-    if qualified:
-        lines = ["New perpetual contracts detected and qualified on 2H Heikin Ashi:\n"]
-        for idx, q in enumerate(qualified, 1):
-            filters = q.get("filters", {})
-            ema20_pass = "Pass" if filters.get("ema20", True) else "Fail"
-            oi_pass = "Pass" if filters.get("oi_growth", True) else "Fail"
-            rvol_pass = "Pass" if filters.get("rvol", True) else "Fail"
-            adx_pass = "Pass" if filters.get("adx", True) else "Fail"
-            adr_pass = "Pass" if filters.get("adr", True) else "Fail"
-            vol_pass = "Pass" if filters.get("volume", True) else "Fail"
-            
-            line = (
-                f"{idx}. **{q['symbol']}** (Score: **{q['score']}**)\n"
-                f"   • **Listing Age**: {q['age_days']} days (Threshold: 7 to 30 days)\n"
-                f"   • **24H Volume**: ${q['volume_24h']/1e6:.2f}M (Threshold: > $10.0M) ({vol_pass})\n"
-                f"   • **RVOL**: {q['rvol']} (Threshold: > 2.0) ({rvol_pass})\n"
-                f"   • **ADX(14)**: {q['adx']} (Threshold: > 25.0) ({adx_pass})\n"
-                f"   • **ATR% (ADR)**: {q['adr_pct']}% (Threshold: > 8.0%) ({adr_pass})\n"
-                f"   • **EMA(20) Filter**: Price (${q['last_close_ha']}) > EMA(20) (${q['last_ema20']}) ({ema20_pass})\n"
-                f"   • **OI Growth**: {q['consecutive_oi_days']} consecutive up-days ({oi_pass})\n"
-            )
-            lines.append(line)
-        lines.append("\n*To trade these coins, add them manually to `config/settings.yaml` under `multi_coin.donchian_channel` and `single_coin`.*")
-        notifier.send_status_message(
-            title="Delta Bot - New Coin Listing Qualified",
-            message="\n".join(lines),
-            order_placement_enabled=True,
-            use_ansi=False
-        )
+def _scanner_messages(result: Dict[str, Any]) -> List[tuple]:
+    """Turn a scan result into (title, text, is_good_news) messages. Information only, no trade signals."""
+    from core.coin_scanner import usd
 
-    if warnings:
-        for w in warnings:
-            lines = [
-                f"Monitored coin **{w['symbol']}** has met removal criteria:\n",
-                f"   • **Triggered Rules**: {', '.join(w['reasons'])}\n",
-                f"   • **24H Volume**: ${w['volume_24h']/1e6:.2f}M (Threshold: > $10.0M)\n",
-                f"   • **OI Status**: ${w['oi_value_usd']/1e6:.2f}M (Peak: ${w['peak_oi']/1e6:.2f}M)\n",
-                f"   • **ADX(14)**: {w['adx']:.2f}\n",
-                f"   • **ATR%**: {w['atr_pct']:.2f}%\n"
-            ]
-            lines.append("\n*This coin has been automatically deleted from the monitored list. Please consider removing this coin from the active trading strategy in `settings.yaml`.*")
-            notifier.send_status_message(
-                title="Delta Bot - Monitored Coin Removal Alert",
-                message="\n".join(lines),
-                order_placement_enabled=False,
-                use_ansi=False
+    messages = []
+    if result["qualified"]:
+        lines = ["New listings worth a look. This is not a trade signal: in backtests these filters did not pick winners.\n"]
+        for idx, q in enumerate(result["qualified"], 1):
+            margin = q["min_order_usd"] / 5  # the Donchian coins run at 5x
+            cap = q["margin_cap"]
+            if cap is None:
+                fit = "wallet not read, cap unknown"
+            elif margin > cap:
+                fit = f"**ABOVE your {usd(cap, 2)} margin cap: do not add**"
+            else:
+                fit = f"within your {usd(cap, 2)} margin cap"
+            lines.append(
+                f"{idx}. **{q['symbol']}** ({q['kind']}, score {q['score']})\n"
+                f"   • **Listed**: {q['age_days']} days ago\n"
+                f"   • **Volume a day**: average {usd(q['avg_volume'])}, typical {usd(q['typical_volume'])} (last {q['volume_days']} days)\n"
+                f"   • **Last 24h**: {q['rvol']}x its 7-day average\n"
+                f"   • **Daily range**: {q['daily_range_pct']}%, ADX {q['adx']}, trend {q['trend']}\n"
+                f"   • **Open interest**: {usd(q['oi_value_usd'])}, up {q['consecutive_oi_days']} days in a row\n"
+                f"   • **Smallest order**: {usd(q['min_order_usd'], 2)}, margin {usd(margin, 2)} at 5x, {fit}\n"
             )
+        lines.append("*The bot does not trade these coins. Adding one is a manual change in `config/settings.yaml`.*")
+        messages.append(("Delta Bot - New Listings to Look At", "\n".join(lines), True))
+
+    if result["thin"]:
+        lines = [f"Coins you trade live with typical volume below {usd(result['thin'][0]['limit'])} a day:\n"]
+        for w in result["thin"]:
+            lines.append(
+                f"   • **{w['symbol']}**: typical day {usd(w['typical_volume'])} (last {w['volume_days']} days), 90-day average {usd(w['avg_volume_90d'])}"
+            )
+        lines.append("\n*Orders can fill at worse prices than in the backtest. Nothing was changed; the bot keeps trading these coins.*")
+        messages.append(("Delta Bot - Live Coins Getting Thin", "\n".join(lines), False))
+
+    for w in result["removals"]:
+        messages.append((
+            "Delta Bot - New Listing No Longer Watched",
+            f"**{w['symbol']}**, found by the scanner earlier:\n"
+            f"   • **Why**: {', '.join(w['reasons'])}\n"
+            f"   • **Average volume**: {usd(w['avg_volume'])} a day\n"
+            f"   • **Open interest**: {usd(w['oi_value_usd'])} (peak {usd(w['peak_oi'])})\n"
+            f"   • **Daily range**: {w['daily_range_pct']}%, ADX {w['adx']}",
+            False,
+        ))
+
+    s = result["summary"]
+    if s:
+        name = lambda symbols: ", ".join(symbols) or "none"
+        failed = ", ".join(f"{k} ({n}x)" for k, n in s["failed"].items()) or "none"
+        messages.append((
+            "Delta Bot - Coin Scanner Weekly Summary",
+            f"The scanner is running: {s['scans']} scan(s), {s['checked']} checks of new listings since the last summary.\n"
+            f"   • **New listings watched**: {name(s['monitored'])}\n"
+            f"   • **Thin live coins**: {name(s['thin'])}\n"
+            f"   • **Could not check**: {failed}",
+            not s["failed"],
+        ))
+    return messages
+
+
+def _send_scanner_discord_messages(notifier: "NotificationManager", result: Dict[str, Any]):
+    """Send the scan result as Discord embeds."""
+    for title, text, good in _scanner_messages(result):
+        notifier.send_status_message(title=title, message=text, order_placement_enabled=good, use_ansi=False)
 
 
 def _run_daily_coin_scanner_loop(config: "Config", client: "DeltaRestClient", notifier: "NotificationManager"):
@@ -1453,8 +1471,7 @@ def _run_daily_coin_scanner_loop(config: "Config", client: "DeltaRestClient", no
         res = scanner.run_startup_check_if_needed()
         if res:
             logger.info("Startup coin scan complete. Sending notifications...")
-            qualified, warnings = res
-            _send_scanner_discord_messages(notifier, qualified, warnings)
+            _send_scanner_discord_messages(notifier, res)
     except Exception as e:
         logger.error(f"Error during startup coin scanner run: {e}", exc_info=True)
 
@@ -1466,10 +1483,10 @@ def _run_daily_coin_scanner_loop(config: "Config", client: "DeltaRestClient", no
         try:
             logger.info("Executing scheduled Daily Coin Scan...")
             scanner = NewCoinScanner(client, config)
-            qualified, warnings = scanner.run_daily_scan()
+            res = scanner.run_daily_scan()
             
-            logger.info(f"Daily scan finished. {len(qualified)} qualified, {len(warnings)} removal warnings.")
-            _send_scanner_discord_messages(notifier, qualified, warnings)
+            logger.info(f"Daily scan finished. {len(res['qualified'])} qualified, {len(res['thin'])} live coins newly thin, {len(res['removals'])} removal warnings.")
+            _send_scanner_discord_messages(notifier, res)
         except Exception as e:
             logger.error(f"Error in Daily Coin Scanner execution loop: {e}", exc_info=True)
 

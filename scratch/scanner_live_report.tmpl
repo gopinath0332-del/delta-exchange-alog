@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>New-coin scanner backtest</title>
+<style>/*CSS*/</style>
+</head>
+<body>
+<main>
+<h1>New-coin scanner backtest</h1>
+<p class="sub">What if every coin the rebuilt scanner flags had been traded with your live Donchian rules? Listings since July 2024, to 25 December 2026. Example wallet of $10,000. Fees, slippage, funding and the 5% of volume limit are included.</p>
+<div class="tiles" id="tiles"></div>
+<div class="card warn" id="lead"></div>
+
+<h2>Pass marks</h2>
+<p>Written down before the run. A missed mark is evidence, not a decision.</p>
+<div class="card scroll" id="marks"></div>
+
+<h2>One wallet trading the flagged coins</h2>
+<p id="walletnote"></p>
+<div class="card"><h3>Wallet value, $</h3><div class="sub">After each closed trade</div><div id="equity"></div></div>
+<div class="card"><h3>Result by entry month, % of wallet</h3><div class="sub">Sum of each trade's result as a share of the wallet when it was opened</div><div id="monthbars"></div></div>
+<div class="card scroll" id="wallet"></div>
+<div class="two"><div class="card scroll" id="wsides"></div><div class="card scroll" id="wyears"></div></div>
+
+<h2>Each flagged coin on its own wallet</h2>
+<p>This shows whether the coins themselves were good picks, without the limit of ten at a time. Totals add up separate wallets, so one account would not earn them.</p>
+<div class="card scroll" id="alone"></div>
+<div class="card scroll" id="groups"></div>
+<div class="card"><h3>Flagged coins against random new listings</h3><div class="sub">Average trade, % of wallet: 200 draws of random listings on the same days. The blue line marks the flagged coins.</div><div id="hist"></div><div class="sub" id="histnote"></div></div>
+<div class="card scroll"><h3>Top 10 flagged coins</h3><div class="sub">Picked after the test, so this list is hindsight</div><div id="top"></div></div>
+<div class="card scroll"><h3>Worst 5 flagged coins</h3><div id="bottom"></div></div>
+<details class="card scroll"><summary>All flagged coins</summary><div id="coins"></div></details>
+
+<h2>Your live ten, with and without the scanner</h2>
+<p>25 December 2025 to 25 December 2026. The live ten were chosen on this same year, so their result is hindsight and looks better than it should.</p>
+<div class="card"><h3>Live ten: wallet value, $</h3><div class="sub">After each closed trade, starting with $10,000</div><div id="liveline"></div></div>
+<div class="card scroll" id="live"></div>
+<div class="card"><h3>Live ten: profit by coin, $</h3><div id="livebars"></div></div>
+<div class="card scroll" id="livecoins"></div>
+
+<h2>Does the thin-volume warning predict losses?</h2>
+<p id="thinnote"></p>
+<div class="card scroll" id="thin"></div>
+
+<h2>Rules tested</h2>
+<div class="card scroll wrap" id="rules"></div>
+
+<h2>Limits</h2>
+<ul>
+<li>Delta keeps no old open-interest data, so that filter was left out. The real scanner alerts less often than shown here.</li>
+<li id="fulllimit"></li>
+<li>Mostly a falling market, which helps shorts.</li>
+<li>Worst falls count closed trades only. The real dips would be deeper.</li>
+<li>The live bot has no volume limit, so its orders in thin coins could be larger and fill at worse prices.</li>
+<li>Coins move together, so the comparison with random listings looks more certain than it is.</li>
+<li>About 655 variants have been tried on this data, so some would look good by luck. That is why the t score bar is 3.8.</li>
+</ul>
+<p>This report shows the evidence. What to do with it is your decision.</p>
+</main>
+<div id="tip" role="status"></div>
+<script>
+const D=/*DATA*/null;
+/*LIB*/
+const s=D.scan,w=D.wallet,l=D.live,k=D.live1k,q=D.plus,S={LONG:'Longs',SHORT:'Shorts'},tt=x=>x?x.toFixed(2):'–';
+[[pct(w.ret),`One wallet: $10,000 became ${usd0(w.start+w.profit)}`],[p0(w.fall),'Worst fall of that wallet'],[num(s.coins),`Coins flagged, of ${num(s.listings)} listings`],[pct(s.avg,3),'Average trade, % of wallet'],[p0(s.won),`Win rate, ${num(s.trades)} trades`],[s.t.toFixed(2),'t score by month (bar 3.8)']].forEach(([v,n])=>{const t=el('div',{class:'tile'});t.append(el('b',{},v),el('span',{},n));$('tiles').append(t)});
+const met=D.marks.filter(m=>m[1]).length;
+$('lead').append(el('b',{},`Trading every flagged coin lost money. ${met} of ${D.marks.length} pass marks met. `),`One wallet of up to ten flagged coins lost ${p0(-w.ret,0)}. The coins did well before 2026 (${usd(s.h1)}) and lost it in 2026 (${usd(s.h2)}). They were only slightly better than random new listings of the same day.`);
+table('marks',['Mark','Result','Number'],D.marks.map(m=>[m[0],m[1]?'✓ Met':'✕ Missed',m[2]]));
+$('walletnote').textContent=`At most ten coins at a time, each for 180 days after its alert. ${num(w.joined)} of the ${num(s.coins)} flagged coins found a free place.`;
+const runs=[['Profit after costs',r=>usd(r.profit)],['Return',r=>pct(r.ret)],['Worst fall',r=>p0(r.fall)],['Trades',r=>num(r.trades)],['Win rate',r=>p0(r.won)],['Average trade, % of wallet',r=>pct(r.avg,3)],['Profit factor',r=>r.pf.toFixed(2)],['Without the best 2 trades',r=>usd(r.best2)],['t score, by entry month (bar 3.8)',r=>r.t.toFixed(2)]];
+table('wallet',['One wallet, flagged coins',''],runs.map(([n,f])=>[n,f(w)]));
+const side=(id,r)=>table(id,['Side','Trades','Win rate','Avg trade','Profit'],r.map(x=>[S[x.side]||x.name,num(x.trades),p0(x.won,0),pct(x.avg,3),usd(x.profit)]));
+side('wsides',w.sides);side('wyears',D.years);$('wyears').querySelector('th').textContent='Year';
+table('alone',['All flagged coins',''],[['Coins traded',num(s.coins)],['Trades',num(s.trades)],['Win rate',p0(s.won)],['Average trade, % of wallet',pct(s.avg,3)],['Sum of profits after costs',usd(s.profit)],['Without the best 2 trades',usd(s.best2)],['Without the best 3 coins',usd(s.best3)],['Middle coin',usd(s.median)],['Coins in profit',p0(s.up,0)],...s.sides.map(x=>[S[x.side],usd(x.profit)])]);
+const G=g=>[g.name,num(g.coins),num(g.trades),p0(g.won),pct(g.avg,3),usd(g.profit),tt(g.t)],GH=n=>[n,'Coins','Trades','Win rate','Avg trade','Profit','t score'];
+table('groups',GH('Group'),D.groups.map(G));table('thin',GH('Trades opened while'),D.thin.map(G));
+const ds=s.draws,step=.005,lo=Math.floor(Math.min(...ds,s.mine)/step),hi=Math.floor(Math.max(...ds,s.mine)/step),B=[];for(let i=lo;i<=hi;i++)B.push([pct(i*step,3),ds.filter(x=>Math.floor(x/step)===i).length,i]);
+const mid=ds.reduce((a,b)=>a+b,0)/ds.length;
+$('histnote').textContent=`Flagged coins ${pct(s.mine,3)}, random listings ${pct(mid,3)} on average. The flagged coins beat ${p0(s.beat,0)} of the draws, but the gap is only ${IN(s.mine-mid,3)} points a trade.`;
+const C=['Coin','Trades','Win rate','Avg trade','Profit','Without best 2','Alert'],cr=c=>[coin(c.symbol),num(c.trades),c.won,usd(c.avg),usd(c.profit),usd(c.without_best_2),day(c.alert)];
+table('top',C,D.coins.slice(0,10).map(cr));table('bottom',C,D.coins.slice(-5).map(cr));table('coins',C,D.coins.map(cr));
+table('live',['','Live ten, $10,000','Live ten + 3 scanner slots','Live ten, $1,000'],runs.map(([n,f])=>[n,f(l),f(q),f(k)]));
+$('live').append(el('div',{class:'sub'},`The scanner slots held ${q.names.map(coin).join(', ')}. Returns are lower on $10,000 because the volume limit cuts more orders.`));
+table('livecoins',['Coin','Timeframe','Trades','Win rate','Avg trade','Profit','Without best 2'],D.live_coins.map(c=>[coin(c.symbol),c.tf,num(c.trades),c.won,usd(c.avg),usd(c.profit),usd(c.without_best_2)]));
+$('thinnote').textContent=`Thin means a typical (median) day of the last 15 below $2,00,000, as in the new alert. Across all coins, thin trades did no worse than the rest (${pct(D.thin[0].avg,3)} against ${pct(D.thin[1].avg,3)}). Your live ten made less per trade while thin (${pct(D.thin[2].avg,3)} against ${pct(D.thin[3].avg,3)}) but stayed in profit. The backtest shrinks orders in thin coins and the live bot does not, so treat the warning as one about bad fills, not as a sell signal.`;
+$('fulllimit').textContent=`${num(s.coins-s.full)} of the ${num(s.coins)} flagged coins have less than 180 days of data. Nothing after 25 December 2026 was tested.`;
+table('rules',['Part','Rule'],[['When','Every day at 10:00 India time, listings 7 to 30 days old'],['Volume','Average of at least $5,00,000 a day over 15 days, or since listing'],['Activity','Last 24 hours at least twice the 7-day average'],['Trend strength','ADX(14) at least 25 on 2h Heikin Ashi candles, rising or falling'],['Daily range','At least 8% a day, average of 7 days'],['Alerts','Top 3 a day, once per coin'],['Trading','2h, long 9/9 and short 9/20 Donchian with the 100 EMA, for 180 days from the alert'],['Exits','2 × ATR trailing stop, half out at 6 × ATR, fixed stop at 25% of margin'],['Position size','1.5% risk a trade, at most 7% of the wallet as margin, 5x'],['Costs','Delta fee and 0.10% slippage a side, more for large orders, plus funding']]);
+function draw(){hide();['equity','monthbars','hist','liveline','livebars'].forEach(i=>$(i).replaceChildren());
+ const curve=(id,r,c,a,dy=-10)=>{const e=[[r.curve[0][0]-3600,r.start],...r.curve];line(id,e,usd0,c,a,0,Math.max(...e.map(p=>p[1]))*1.06,[...e.at(-1),'end',dy])};
+ curve('equity',w,'var(--down)','var(--dwash)',26);curve('liveline',l,'var(--up)','var(--wash)');
+ cols($('monthbars'),D.months.map(m=>[mon(m.month),m.pct]),v=>pct(v),{tip:v=>pct(v,1)});
+ const W=Math.max(280,$('hist').clientWidth);
+ cols($('hist'),B.map(b=>[b[0],b[1],0]),v=>num(v),{h:220,every:Math.ceil(62/((W-44)/B.length))});
+ const mx=44+(s.mine/step-lo)*(W-44)/B.length;$('hist').firstChild.append(sv('line',{x1:mx,x2:mx,y1:20,y2:192,stroke:'var(--up)','stroke-width':2}),sv('text',{x:mx-6,y:32,'text-anchor':'end',class:'v'},'Flagged '+pct(s.mine,3)));
+ hbars('livebars',D.live_coins.map(c=>[coin(c.symbol),c.profit]),usd)}
+draw();let wide=innerWidth;addEventListener('resize',()=>{if(innerWidth!==wide){wide=innerWidth;draw()}});
+</script>
+</body>
+</html>

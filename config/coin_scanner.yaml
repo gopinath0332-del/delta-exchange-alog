@@ -1,18 +1,20 @@
 coin_scanner:
-  # Entry filter thresholds
+  # New listings (alert only, nothing is traded)
   min_listing_age_days: 7
   max_listing_age_days: 30             # Scans only new listings (7 to 30 days old)
-  min_24h_volume_usd: 10000000        # $10M
-  min_rvol: 2.0
+  min_avg_volume_usd: 500000           # Average a day over the last 15 days, or since listing
+  min_rvol: 2.0                        # Last 24h / average of the last 7 days
   min_adx: 25                          # ADX(14) on 2H Heikin Ashi
-  min_adr_pct: 8.0                     # ATR(14)/Price % on 2H Heikin Ashi (Average Daily Range)
+  min_daily_range_pct: 8.0             # (high - low) / close per day, average of 7 days
   min_oi_growth_days: 3
-  require_above_ema20: true            # Close > EMA(20) on 2H Heikin Ashi
   top_n_coins: 3                       # Report top N in Discord
 
-  # Removal thresholds
-  removal_volume_min: 10000000        # < $10M
-  removal_oi_pct_of_peak: 0.40        # < 40% of peak OI
-  removal_atr_pct_min: 3.0            # < 3%
+  # Listings found earlier: stop watching when
+  removal_avg_volume_usd: 250000       # 15-day average falls below this
+  removal_oi_pct_of_peak: 0.40         # < 40% of peak OI
+  removal_daily_range_pct_min: 3.0     # < 3% a day
   removal_adx_min: 20
-  removal_adx_days: 30                # ADX < 20 for 30 consecutive days
+  removal_adx_days: 30                 # ADX < 20 for 30 consecutive days
+
+  # Coins the bot trades (multi_coin in settings.yaml): warn when they get thin
+  live_min_typical_volume_usd: 200000  # Median day of the last 15 days
